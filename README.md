@@ -10,8 +10,13 @@ Pages are drawn by **Blink** and run on the **V8** JavaScript engine (through th
 
 ## Features
 
-- **Dynamic interface** — a glass sidebar with vertical tabs (or classic top tabs), compact mode, pinned tabs, drag to reorder, tab search, and a command bar (Ctrl+K).
-- **Themes and backgrounds** — 12 built-in themes including an animated one, your own picture as the background, accent colours and dimming. The new tab page uses the same look.
+- **Minimal interface** — a flat, quiet frame in the spirit of Helium: top tabs (or a side tab list), a pill address bar, no chrome you don't need. It follows Windows' light or dark mode by default. The earlier translucent look is still there as *Settings → Appearance → Interface → Glass*.
+- **Halo Bar** — a slim bar on the right with Halo's own controls: **Halo Shield**, **page tools** (Reader mode, find in page, zoom, mute, copy link, print, view source, focus mode), **bookmarks**, **history**, **downloads** and **extensions**. Pin an extension to put its button on the bar. Panels slide out next to the page, so nothing covers it.
+- **Halo Shield** — stops requests to well-known ad, tracking, fingerprinting and cryptominer hosts before they load, with live counts per page and over time, and a per-site off switch.
+- **Halo's own pages** — no more Chromium or Edge screens: "can't reach this page", offline, certificate warnings, HTTP errors and crashes all show a Halo page with plain words, a retry that happens by itself when the connection comes back, and a *Did you mean…?* for mistyped addresses. `chrome://settings`, `edge://history` and friends open Halo's own pages.
+- **Reader mode, focus mode, find in page** — Ctrl+Alt+R turns an article into calm text (light, sepia or dark), F11 hides the toolbar and tabs, Ctrl+F finds and highlights every match.
+- **Command bar** — Ctrl+K searches open tabs and runs any command.
+- **Themes and backgrounds** — 12 built-in themes plus *System*, your own picture as the background, accent colours and dimming. The new tab page uses the same look.
 - **Google search by default** — or DuckDuckGo, Bing, Brave Search, Ecosia, Startpage, Qwant, Kagi, or your own engine.
 - **Speed** — reopened tabs load only when you open them, unused tabs go to sleep to free memory (tabs playing sound stay awake), and GPU rasterization and zero-copy are switched on.
 - **Extensions** — add them from the Chrome Web Store with “Add to Halo” in the address bar, or from a link, a .crx/.zip file, or an unpacked folder. One-click ad blocking with uBlock Origin Lite.
@@ -71,6 +76,11 @@ See [RELEASING.md](RELEASING.md) for a step-by-step guide. In short: publish a r
 | Ctrl+1…8, Ctrl+9 | Go to tab, last tab |
 | Ctrl+D | Bookmark the page |
 | Ctrl+J | Downloads |
+| Ctrl+H | History (in the Halo Bar) |
+| Ctrl+Shift+O | Bookmarks (in the Halo Bar) |
+| Ctrl+F | Find in page |
+| Ctrl+Alt+R | Reader mode |
+| F11 | Focus mode (hide the toolbar and tabs) |
 | Ctrl+, | Settings |
 | Ctrl+Shift+B | Compact sidebar |
 | F5 / Ctrl+R | Reload |
@@ -88,6 +98,9 @@ Settings, bookmarks, history, the session and downloads list are kept in `%LOCAL
 | `src/common.rs` | Shared types, address rules, search engines, built-in pages |
 | `src/app.rs` | Tabs, page views, sleeping tabs, zoom, session |
 | `src/features.rs` | Messages from the interface, downloads, extensions |
+| `src/engine.rs` | Hooks into the page engine: Halo error pages, certificate warnings, Halo Shield blocking, mute, zoom |
+| `src/pages.rs` | What `chrome://` addresses become and how failures map to Halo's error pages (unit tested) |
+| `src/shield.rs` | The Halo Shield host list and matching (unit tested) |
 | `src/ext.rs` | Chrome Web Store download, unpacking, the engine's extension list |
 | `src/store.rs` | Settings and saved data |
 | `src/capture.rs` | Window screenshot (used by `--screenshot <file.png>`) |
@@ -95,7 +108,9 @@ Settings, bookmarks, history, the session and downloads list are kept in `%LOCAL
 | `branding/` | The Halo logo: PNG pictures (16–1024 px), `halo.ico` and `halo-logo.svg` (made with `--export-logo <folder>`) |
 | `src/logo.rs` | Draws the logo (used for the program icon, the window icon and the logo files) |
 | `build.rs` | Draws the app icon and adds it, with version details, to the program |
-| `src/ui.html` | The browser frame (sidebar, toolbar, panels) |
+| `src/ui.html` | The browser frame (tabs, toolbar, Halo Bar and its panels) |
+| `src/error.html` | Halo's error page |
+| `src/reader.js`, `src/find.js` | Reader mode and find in page (run inside the page) |
 | `src/settings.html` | The Settings page (`halo://settings`) |
 | `src/newtab.html`, `src/themes.js` | New tab page and themes |
 | `MECHANICS.md`, `mechanics.json` | The rules and numbers the browser follows |

@@ -136,12 +136,13 @@ impl App {
         self.push();
     }
 
-    /// Show download progress gathered since the last tick.
+    /// Show download and Shield progress gathered since the last tick.
     pub fn poll_downloads(&mut self) {
         if self.dl_changed {
             self.dl_changed = false;
             self.push();
         }
+        self.check_pending_errors();
     }
 
     // ---------- extensions ----------
@@ -251,6 +252,7 @@ impl App {
                     popup: m.popup,
                     options: m.options,
                     icon: m.icon,
+                    pinned: true,
                 });
                 self.ext_error.clear();
                 self.toast(&format!("Added {name}"));
@@ -519,6 +521,49 @@ impl App {
                     open_path(&x.folder, false);
                 }
             }
+            // Halo Bar
+            "mute" => self.mute(id),
+            "reader" => self.reader(),
+            "find" => self.find(&s("q"), v["dir"].as_i64().unwrap_or(0) as i32),
+            "findClear" => self.find_clear(),
+            "print" | "viewsource" => self.key(&cmd),
+            "shieldSite" => self.shield_site(&s("site"), v["off"].as_bool().unwrap_or(true)),
+            "historyList" => self.history_list(&s("q")),
+            "removeHistory" => {
+                let url = s("url");
+                self.store.history.retain(|h| h.url != url);
+                self.dirty = true;
+                self.refresh_shared();
+                self.history_list(&s("q"));
+            }
+            "pinExt" => {
+                let want = s("ext");
+                let on = v["on"].as_bool().unwrap_or(true);
+                if let Some(x) = self.store.extensions.iter_mut().find(|x| x.id == want) {
+                    x.pinned = on;
+                    self.dirty = true;
+                    self.push();
+                }
+            }
+            "certProceed" => {
+                // Only from our own error page; the choice lasts until Halo is closed.
+                let u = s("url");
+                let host = crate::shield::host_of(&u);
+                if !host.is_empty() && (u.starts_with("https://") || u.starts_with("wss://")) {
+                    if let Ok(mut r) = self.rules.lock() {
+                        r.cert_ok.insert(host);
+                    }
+                    self.open_url(&u, false);
+                }
+            }
+            "scheme" => {
+                let dark = v["dark"].as_bool().unwrap_or(true);
+                if dark != self.sys_dark {
+                    self.sys_dark = dark;
+                    self.push();
+                    self.refresh_newtabs();
+                }
+            }
             "defaultApps" => {
                 #[cfg(windows)]
                 crate::setup::open_default_apps();
@@ -627,6 +672,10 @@ impl App {
                 self.tabs[i].media = v["on"].as_bool().unwrap_or(false);
                 self.push();
             }
+            "article" => {
+                self.tabs[i].readable = v["on"].as_bool().unwrap_or(false);
+                self.push();
+            }
             "url" => {
                 if let Some(h) = v["href"].as_str() {
                     self.tabs[i].url = h.to_string();
@@ -662,6 +711,11 @@ impl App {
                 if let Some(i) = self.index(id) {
                     let bg = self.page_bg(&u);
                     let t = &mut self.tabs[i];
+                    if !t.loading {
+                        // a new page starts: its Shield count and Reader button start again
+                        t.blocked = [0; 4];
+                        t.readable = false;
+                    }
                     if t.url != u {
                         t.icon.clear();
                         t.media = false;
@@ -714,6 +768,46 @@ impl App {
             Ev::ExtChanged => self.ext_refresh(),
             Ev::Account(r) => self.signed_in(r),
             Ev::GoogleUrl(u) => self.account_url = u,
+            Ev::NavFailed(id, url, kind, code) => self.show_error(id, &url, &kind, &code),
+            Ev::HttpStatus(id, url, code) => {
+                // A website's own error page (with words on it) is left alone; an empty answer gets Halo's page.
+                if let Some(v) = self.index(id).and_then(|i| self.tabs[i].view.as_ref()) {
+                    let p = self.proxy.clone();
+                    let js = "(function(){var b=document.body;if(!b)return '1';var t=(b.innerText||'').trim().length;\
+                        var m=b.querySelectorAll('img,video,canvas,svg,iframe,object,embed,input,button').length;\
+                        return (t===0&&m===0)?'1':'0'})()";
+                    let _ = v.evaluate_script_with_callback(js, move |r| {
+                        let _ = p.send_event(Ev::BlankPage(id, url.clone(), code, r.trim_matches('"') == "1"));
+                    });
+                }
+            }
+            Ev::BlankPage(id, url, code, blank) => {
+                if blank {
+                    self.show_error(id, &url, "http", &format!("HTTP_{code}"));
+                }
+            }
+            Ev::Shielded(id, kind) => self.shield_hit(id, kind),
+            Ev::Zoomed(id, z) => {
+                if let Some(i) = self.index(id) {
+                    self.tabs[i].zoom = z;
+                    self.push();
+                }
+            }
+            Ev::GoInternal(id, target) => {
+                let url = resolve(&self.store.settings, &target);
+                if url == HISTORY_URL || url == BOOKMARKS_URL {
+                    self.open_url(&url, false);
+                } else if let Some(i) = self.index(id) {
+                    self.tabs[i].url = url.clone();
+                    if let Some(v) = &self.tabs[i].view {
+                        let _ = v.load_url(&url);
+                    }
+                    self.push();
+                }
+            }
+            Ev::Found(cur, total) => {
+                let _ = self.ui.evaluate_script(&format!("window.halo&&halo.found({cur},{total})"));
+            }
         }
     }
 }

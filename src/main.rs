@@ -9,10 +9,13 @@ mod capture;
 mod common;
 mod ext;
 mod dlwatch;
+mod engine;
 mod features;
 mod logo;
+mod pages;
 #[cfg(windows)]
 mod setup;
+mod shield;
 mod store;
 
 use std::collections::HashMap;
@@ -100,6 +103,7 @@ fn main() {
         store.settings.download_dir = dir.join("Downloads").display().to_string();
     }
     let boot = store.settings.clone();
+    let sys_dark = system_dark();
 
     let event_loop = EventLoopBuilder::<Ev>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -130,6 +134,7 @@ fn main() {
         dir: dir.clone(),
         settings: store.settings.clone(),
         ext_icons: HashMap::new(),
+        shield_total: store.shield_total,
     }));
     let mut ctx = WebContext::new(Some(dir.join("WebData")));
 
@@ -142,7 +147,7 @@ fn main() {
             size: PhysicalSize::new(size.width, size.height).into(),
         })
         .with_focused(!shot)
-        .with_background_color((11, 16, 32, 255))
+        .with_background_color(backdrop(&store.settings, sys_dark))
         .with_custom_protocol("halo".into(), protocol(shared.clone()))
         .with_ipc_handler(move |req| {
             let _ = ui_proxy.send_event(Ev::Ui(req.body().clone()));
@@ -200,7 +205,12 @@ fn main() {
         dl_ops: dlwatch::new_ops(),
         dl_changed: false,
         parked: HashMap::new(),
+        rules: engine::new_rules(),
+        sys_dark,
+        find_text: String::new(),
+        pending_error: Vec::new(),
     };
+    app.sync_rules();
     app.refresh_shared();
     if app.boot.extensions_enabled {
         app.ext_refresh();

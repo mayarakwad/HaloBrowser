@@ -28,10 +28,7 @@ impl App {
         if !is_internal(url) {
             return (255, 255, 255, 255);
         }
-        let s = &self.store.settings;
-        let dark =
-            if s.custom_bg { s.custom_dark } else { !matches!(s.theme.as_str(), "rose" | "lavender" | "sand" | "paper") };
-        if dark { (14, 16, 30, 255) } else { (244, 242, 248, 255) }
+        backdrop(&self.store.settings, self.sys_dark)
     }
 
     pub fn build_view(&mut self, id: u32, url: &str, visible: bool, focus: bool) -> Option<WebView> {
@@ -62,6 +59,11 @@ impl App {
                 let _ = p2.send_event(Ev::Title(id, t));
             })
             .with_navigation_handler(move |u| {
+                // chrome:// and edge:// addresses open Halo's own pages instead.
+                if let Some(target) = crate::pages::internal_target(&u) {
+                    let _ = p3.send_event(Ev::GoInternal(id, target));
+                    return false;
+                }
                 let https_only = sh1.lock().map(|s| s.settings.https_only).unwrap_or(false);
                 if https_only {
                     if let Some(up) = https_upgrade(&u) {
@@ -142,6 +144,7 @@ impl App {
         match builder.build_as_child(&self.window) {
             Ok(v) => {
                 crate::dlwatch::watch(&v, self.proxy.clone(), self.dl_ops.clone());
+                crate::engine::attach(&v, id, self.proxy.clone(), self.rules.clone());
                 Some(v)
             }
             Err(e) => {
@@ -160,7 +163,7 @@ impl App {
                     json!({
                         "id": e.id, "name": e.name, "version": e.version, "description": e.description,
                         "enabled": e.enabled, "popup": !e.popup.is_empty(), "options": !e.options.is_empty(),
-                        "icon": !e.icon.is_empty(), "store_id": e.store_id,
+                        "icon": !e.icon.is_empty(), "store_id": e.store_id, "pinned": e.pinned,
                     })
                 })
                 .collect(),
@@ -178,6 +181,7 @@ impl App {
                 json!({
                     "id": t.id, "title": t.title, "url": t.url, "loading": t.loading, "icon": t.icon,
                     "pinned": t.pinned, "media": t.media, "asleep": t.view.is_none() && t.id != self.active,
+                    "zoom": t.zoom, "muted": t.muted, "readable": t.readable, "blocked": t.blocked,
                 })
             })
             .collect();
@@ -192,6 +196,18 @@ impl App {
             "extensions": self.extensions_json(),
             "installing": self.installing,
             "account": crate::account::public(&self.store.account),
+            "sys_dark": self.sys_dark,
+            "shield": {
+                "on": self.store.settings.shield,
+                "total": self.store.shield_total,
+                "kinds": self.store.shield_kinds,
+                "week": self.store.shield_week(now_secs()),
+                "off_sites": self.store.shield_off,
+            },
+            "recent_downloads": self.store.downloads.iter().take(12).map(|d| json!({
+                "id": d.id, "file": d.file, "state": d.state, "bytes": d.bytes, "total": d.total, "error": d.error,
+            })).collect::<Vec<Value>>(),
+            "version": VERSION,
         });
         let _ = self.ui.evaluate_script(&format!("window.halo&&halo.update({state})"));
         self.push_pages();
@@ -219,6 +235,10 @@ impl App {
             "ext_error": self.ext_error,
             "bookmarks": self.store.bookmarks.len(),
             "history": self.store.history.len(),
+            "shield_total": self.store.shield_total,
+            "shield_kinds": self.store.shield_kinds,
+            "shield_off": self.store.shield_off,
+            "sys_dark": self.sys_dark,
             "version": VERSION,
             "data_dir": self.dir.display().to_string(),
             "default_download_dir": default_download_dir().display().to_string(),
@@ -303,6 +323,11 @@ impl App {
                     let _ = v.zoom(t.zoom);
                 }
             }
+            if t.muted {
+                if let Some(v) = &t.view {
+                    crate::engine::set_muted(v, true);
+                }
+            }
         } else if let Some(v) = &self.tabs[idx].view {
             let _ = v.set_bounds(self.content_bounds());
             let _ = v.set_visible(show);
@@ -347,7 +372,9 @@ impl App {
     pub fn close_tab(&mut self, id: u32) {
         let Some(i) = self.index(id) else { return };
         let t = self.tabs.remove(i);
-        if !is_internal(&t.url) {
+        if let Some(real) = crate::pages::failed_url(&t.url) {
+            self.closed.push(SessionTab { url: real, title: String::new(), pinned: t.pinned });
+        } else if !is_internal(&t.url) {
             self.closed.push(SessionTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned });
             if self.closed.len() > 25 {
                 self.closed.remove(0);
@@ -377,6 +404,11 @@ impl App {
     }
 
     pub fn open_url(&mut self, url: &str, in_new_tab: bool) {
+        // halo://history and halo://bookmarks open their panel on the Halo Bar.
+        if url == HISTORY_URL || url == BOOKMARKS_URL {
+            self.ui_cmd(if url == HISTORY_URL { "history" } else { "bookmarks" });
+            return;
+        }
         if in_new_tab {
             self.new_tab(url, true);
             return;
@@ -469,12 +501,24 @@ impl App {
         let st = &mut self.store.settings;
         st.bg_dim = st.bg_dim.clamp(0.0, 0.7);
         st.default_zoom = st.default_zoom.clamp(0.25, 5.0);
+        if st.ui_style != "glass" {
+            st.ui_style = "minimal".into();
+        }
         if st.layout != "horizontal" {
             st.layout = "vertical".into();
         }
         self.dirty = true;
+        self.sync_rules();
         self.push();
         self.refresh_newtabs();
+    }
+
+    /// Hand the Shield settings to the engine hooks.
+    pub fn sync_rules(&self) {
+        if let Ok(mut r) = self.rules.lock() {
+            r.shield = self.store.settings.shield;
+            r.shield_off = self.store.shield_off.iter().cloned().collect();
+        }
     }
 
     pub fn set_background(&mut self, data_url: &str) {
@@ -598,6 +642,21 @@ impl App {
                 }
             }
             "focus" => self.focus_address(),
+            "find" | "history" | "bookmarks" | "focusmode" | "shield" | "page" => self.ui_cmd(cmd),
+            "reader" => self.reader(),
+            "print" => {
+                if let Some(v) = self.active_view() {
+                    let _ = v.print();
+                }
+            }
+            "viewsource" => {
+                if let Some(i) = self.index(self.active) {
+                    let u = self.tabs[i].url.clone();
+                    if !is_internal(&u) {
+                        self.new_tab(&format!("view-source:{u}"), true);
+                    }
+                }
+            }
             "palette" => self.ui_cmd("palette"),
             "themes" => self.ui_cmd("themes"),
             "settings" => self.open_settings(""),
@@ -646,13 +705,163 @@ impl App {
         }
     }
 
+
+    // ---------- error pages ----------
+
+    /// Show Halo's own page for an address that could not be opened (in place of the engine's).
+    pub fn show_error(&mut self, id: u32, url: &str, kind: &str, code: &str) {
+        let Some(i) = self.index(id) else { return };
+        let web = ["http://", "https://", "file://", "ftp://"].iter().any(|p| url.starts_with(p));
+        if !web || is_internal(url) {
+            return;
+        }
+        // A file that is being downloaded is not an error.
+        let downloading = self.store.downloads.iter().any(|d| d.url == url && matches!(d.state.as_str(), "downloading" | "paused"));
+        if downloading || self.parked.contains_key(url) {
+            return;
+        }
+        let page = crate::pages::error_url(kind, code, url);
+        let t = &mut self.tabs[i];
+        t.url = page.clone();
+        t.loading = false;
+        t.icon.clear();
+        t.shown = true;
+        if let Some(v) = &t.view {
+            // Replace the failed entry so Back goes to the page before it.
+            let _ = v.evaluate_script(&format!("location.replace({})", Value::String(page.clone())));
+        }
+        self.pending_error.push((id, page, Instant::now()));
+        self.push();
+    }
+
+    /// If replacing the failed page didn't take, load the error page the plain way.
+    pub fn check_pending_errors(&mut self) {
+        if self.pending_error.is_empty() {
+            return;
+        }
+        let list = std::mem::take(&mut self.pending_error);
+        for (id, page, since) in list {
+            let Some(i) = self.index(id) else { continue };
+            let live = self.tabs[i].view.as_ref().and_then(|v| v.url().ok()).unwrap_or_default();
+            if live == page || live.starts_with(crate::pages::ERROR_URL) {
+                continue;
+            }
+            if since.elapsed() >= Duration::from_millis(900) {
+                if let Some(v) = &self.tabs[i].view {
+                    let _ = v.load_url(&page);
+                }
+            } else {
+                self.pending_error.push((id, page, since));
+            }
+        }
+    }
+
+    // ---------- Halo Shield ----------
+
+    pub fn shield_hit(&mut self, id: u32, kind: u8) {
+        let k = (kind as usize).min(3);
+        if let Some(i) = self.index(id) {
+            self.tabs[i].blocked[k] += 1;
+        }
+        self.store.shield_hit(k, now_secs());
+        self.shared.lock().unwrap().shield_total = self.store.shield_total;
+        self.dl_changed = true;
+        self.dirty = true;
+    }
+
+    /// Switch the Shield off (or on again) for the site of the page you are on.
+    pub fn shield_site(&mut self, site: &str, off: bool) {
+        let site = site.trim().to_lowercase();
+        if site.is_empty() {
+            return;
+        }
+        self.store.shield_off.retain(|s| *s != site);
+        if off {
+            self.store.shield_off.push(site);
+        }
+        self.dirty = true;
+        self.sync_rules();
+        self.push();
+    }
+
+    // ---------- page tools ----------
+
+    pub fn reader(&self) {
+        if let Some(v) = self.active_view() {
+            let _ = v.evaluate_script(READER_JS);
+        }
+    }
+
+    /// Find in page: dir 0 starts a new search, 1 and -1 go to the next / previous match.
+    pub fn find(&mut self, q: &str, dir: i32) {
+        self.find_text = q.to_string();
+        let Some(v) = self.active_view() else { return };
+        let js = format!("{FIND_JS};__haloFind({},{dir})", Value::String(q.to_string()));
+        let p = self.proxy.clone();
+        let _ = v.evaluate_script_with_callback(&js, move |r| {
+            // the answer is a JSON string such as "2|5"
+            let r = r.trim_matches('"');
+            let (a, b) = r.split_once('|').unwrap_or(("0", "0"));
+            let _ = p.send_event(Ev::Found(a.parse().unwrap_or(0), b.parse().unwrap_or(0)));
+        });
+    }
+
+    pub fn find_clear(&mut self) {
+        self.find_text.clear();
+        if let Some(v) = self.active_view() {
+            let _ = v.evaluate_script(&format!("{FIND_JS};window.__haloFindClear&&__haloFindClear()"));
+        }
+    }
+
+    pub fn mute(&mut self, id: u32) {
+        let Some(i) = self.index(id) else { return };
+        let on = !self.tabs[i].muted;
+        let ok = match &self.tabs[i].view {
+            Some(v) => crate::engine::set_muted(v, on),
+            None => true,
+        };
+        if ok {
+            self.tabs[i].muted = on;
+            self.push();
+        }
+    }
+
+    /// Visited pages, newest first, for the History panel.
+    pub fn history_list(&self, q: &str) {
+        let q = q.trim().to_lowercase();
+        let mut v: Vec<&crate::store::Visit> = self
+            .store
+            .history
+            .iter()
+            .filter(|h| q.is_empty() || h.url.to_lowercase().contains(&q) || h.title.to_lowercase().contains(&q))
+            .collect();
+        v.sort_by(|a, b| b.last.cmp(&a.last));
+        let list: Vec<Value> = v
+            .iter()
+            .take(300)
+            .map(|h| json!({"url": h.url, "title": h.title, "last": h.last, "count": h.count}))
+            .collect();
+        let _ = self.ui.evaluate_script(&format!(
+            "window.halo&&halo.history({},{})",
+            Value::Array(list),
+            json!({"q": q, "now": now_secs(), "total": self.store.history.len()})
+        ));
+    }
+
     pub fn save(&mut self) {
         if self.shot {
             return;
         }
-        let real: Vec<&Tab> = self.tabs.iter().filter(|t| !is_internal(&t.url)).collect();
-        self.store.session =
-            real.iter().map(|t| SessionTab { url: t.url.clone(), title: t.title.clone(), pinned: t.pinned }).collect();
+        let real: Vec<&Tab> =
+            self.tabs.iter().filter(|t| !is_internal(&t.url) || crate::pages::is_error_page(&t.url)).collect();
+        self.store.session = real
+            .iter()
+            .map(|t| SessionTab {
+                url: crate::pages::failed_url(&t.url).unwrap_or_else(|| t.url.clone()),
+                title: t.title.clone(),
+                pinned: t.pinned,
+            })
+            .collect();
         self.store.session_active = real.iter().position(|t| t.id == self.active).unwrap_or(0);
         self.store.save(&self.dir);
         self.dirty = false;

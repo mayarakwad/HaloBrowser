@@ -9,13 +9,15 @@
 html, body { margin: 0; height: 100%; }
 body { font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--fg); background: var(--bg); background-size: cover; display: flex; overflow: hidden; }
 #dim { position: fixed; inset: 0; background: #000; opacity: var(--dim); pointer-events: none; }
-nav { position: relative; width: 240px; flex: none; padding: 26px 12px; display: flex; flex-direction: column; gap: 2px; background: var(--glass); backdrop-filter: blur(24px); border-right: 1px solid var(--border); overflow-y: auto; }
+nav { position: relative; width: 240px; flex: none; padding: 26px 12px; display: flex; flex-direction: column; gap: 2px; background: var(--chrome, var(--glass)); backdrop-filter: blur(24px); border-right: 1px solid var(--border); overflow-y: auto; }
+body.flat nav { backdrop-filter: none; }
 nav h1 { font-size: 20px; font-weight: 650; margin: 0 12px 6px; }
 nav .search { margin: 6px 4px 12px; display: flex; align-items: center; gap: 8px; padding: 0 10px; height: 34px; border-radius: 10px; background: var(--hover); border: 1px solid var(--border); }
 nav .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--fg); font: inherit; }
 nav a { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; color: var(--fg); text-decoration: none; cursor: default; transition: background .15s; }
 nav a:hover { background: var(--hover); }
 nav a.on { background: var(--active); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+body.flat.light nav a.on { box-shadow: inset 3px 0 0 var(--accent), 0 0 0 1px var(--line); }
 nav a .n { margin-left: auto; font-size: 11px; padding: 1px 7px; border-radius: 8px; background: var(--accent); color: #111; font-weight: 700; }
 nav svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; opacity: .85; }
 main { position: relative; flex: 1; overflow-y: auto; padding: 34px 44px 60px; }
@@ -26,6 +28,7 @@ h2 { font-size: 26px; font-weight: 650; margin: 0 0 4px; }
 .lead { color: var(--fg-dim); margin-bottom: 18px; }
 h3 { margin: 26px 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--fg-dim); font-weight: 600; }
 .card { background: var(--glass-strong); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; backdrop-filter: blur(24px); }
+body.flat .card { backdrop-filter: none; }
 .row { display: flex; align-items: center; gap: 16px; padding: 13px 16px; border-top: 1px solid var(--border); }
 .row:first-child { border-top: 0; }
 .row .t { flex: 1; min-width: 0; }
@@ -78,6 +81,13 @@ select option { background: #222; color: #eee; }
 .add input { flex: 1; min-width: 220px; }
 code { font-family: Consolas, monospace; font-size: 12.5px; padding: 1px 5px; border-radius: 5px; background: var(--hover); }
 .hit { outline: 2px solid var(--accent); outline-offset: -2px; }
+.stat { display: flex; gap: 22px; padding: 16px; align-items: flex-end; flex-wrap: wrap; }
+.stat .big { font-size: 34px; font-weight: 650; letter-spacing: -.02em; line-height: 1; }
+.stat .kinds { display: flex; gap: 18px; flex-wrap: wrap; color: var(--fg-dim); font-size: 12.5px; }
+.stat .kinds b { display: block; color: var(--fg); font-size: 16px; font-weight: 600; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--hover); border: 1px solid var(--border); font-size: 12.5px; margin: 0 6px 6px 0; }
+.chip button { border: 0; background: none; color: var(--fg-dim); font-size: 14px; line-height: 1; padding: 2px 6px; border-radius: 50%; }
+.chip button:hover { color: var(--fg); background: var(--hover); }
 </style>
 </head>
 <body>
@@ -145,6 +155,16 @@ function text(key, label, desc, ph, restart) {
   return row(label, desc, '<input type="text" data-text="' + key + '" value="' + esc(S()[key]) + '" placeholder="' + esc(ph || '') + '" spellcheck="false">', restart ? '<span class="restart">after restart</span>' : '');
 }
 const card = rows => '<div class="card">' + rows.join('') + '</div>';
+const nfmt = n => (n || 0).toLocaleString();
+function shieldCard() {
+  const k = D.shield_kinds || [0, 0, 0, 0], off = D.shield_off || [];
+  let h = '<div class="card">' + tog('shield', 'Halo Shield', 'Stops requests to well-known ad, tracking, fingerprinting and cryptominer hosts before they load. Reload a page after changing it.') +
+    '<div class="stat" data-find="halo shield stopped requests ads trackers fingerprinting miners"><div><div class="big">' + nfmt(D.shield_total) + '</div><div class="d" style="color:var(--fg-dim);font-size:12.5px;margin-top:4px">requests stopped</div></div>' +
+    '<div class="kinds"><span><b>' + nfmt(k[0]) + '</b>ads</span><span><b>' + nfmt(k[1]) + '</b>trackers</span><span><b>' + nfmt(k[2]) + '</b>fingerprinting</span><span><b>' + nfmt(k[3]) + '</b>miners</span></div></div>';
+  h += row('Sites where the Shield is off', off.length ? '' : 'Switch it off for one site from the shield button on the Halo Bar.',
+    off.length ? '<div style="max-width:340px;text-align:right">' + off.map(x => '<span class="chip">' + esc(x) + '<button title="Turn the Shield back on for this site" data-shield-on="' + esc(x) + '">\u00d7</button></span>').join('') + '</div>' : '');
+  return h + '</div>';
+}
 function size(n) { if (!n) return ''; const u = ['B', 'KB', 'MB', 'GB']; let i = 0; while (n >= 1024 && i < 3) { n /= 1024; i++; } return n.toFixed(i ? 1 : 0) + ' ' + u[i]; }
 function when(t) { if (!t) return ''; const d = new Date(t * 1000); return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
 
@@ -180,9 +200,13 @@ const PAGES = {
     const s = S();
     let sw = '<div class="grid">' + HALO_THEMES.map(t => '<div class="sw' + (!s.custom_bg && s.theme === t.id ? ' on' : '') + '" data-theme="' + t.id + '" style="background:' + t.bg + ';background-size:cover"><span>' + t.name + '</span></div>').join('') + '</div>';
     return '<h2>Appearance</h2><div class="lead">How Halo looks. Your own background picture, accent colour and dimming are in the theme panel.</div>' +
+      '<h3>Interface</h3>' + card([
+        seg('ui_style', [['minimal', 'Minimal'], ['glass', 'Glass']], 'Style', 'Minimal is flat and quiet, like Helium. Glass lets your theme\u2019s background shine through the toolbar and tabs.'),
+        tog('halo_bar', 'Halo Bar', 'The slim bar on the right with Halo Shield, page tools, bookmarks, history, downloads and your pinned extensions.')
+      ]) +
       '<h3>Theme</h3><div class="card">' + sw + row('Background picture, accent colour and dimming', 'Opens the theme panel next to the address bar.', '<button class="btn ghost" data-act="themes">Open theme panel</button>') + '</div>' +
       '<h3>Layout</h3>' + card([
-        seg('layout', [['vertical', 'Side tabs'], ['horizontal', 'Top tabs']], 'Tab position', 'Side tabs give long titles room; top tabs feel like a classic browser.'),
+        seg('layout', [['horizontal', 'Top tabs'], ['vertical', 'Side tabs']], 'Tab position', 'Top tabs feel like a classic browser; side tabs give long titles room.'),
         tog('collapsed', 'Compact sidebar', 'Shrink the side tabs to icons (Ctrl+Shift+B).'),
         seg('density', [['comfortable', 'Comfortable'], ['compact', 'Compact']], 'Toolbar size', 'Compact makes the toolbar and tabs slimmer to show more of the page.'),
         seg('corners', [['rounded', 'Rounded'], ['square', 'Square']], 'Corners', 'The shape of tabs, the address bar and the page frame.'),
@@ -192,7 +216,7 @@ const PAGES = {
       ]) +
       '<h3>Pages</h3>' + card([
         sel('default_zoom', [[0.67, '67%'], [0.75, '75%'], [0.8, '80%'], [0.9, '90%'], [1, '100%'], [1.1, '110%'], [1.25, '125%'], [1.5, '150%'], [1.75, '175%'], [2, '200%']], 'Page zoom', 'How large pages are when they open. Ctrl+plus / minus change one tab.'),
-        tog('show_clock', 'Clock on the new tab page', 'A large clock and greeting above the search box.'),
+        tog('show_clock', 'Greeting on the new tab page', 'The time of day and the date above the search box.'),
         tog('show_shortcuts', 'Shortcuts on the new tab page', 'Bookmarks and most visited sites under the search box.')
       ]);
   },
@@ -234,6 +258,7 @@ const PAGES = {
     const hasUb = D.extensions.some(e => e.store_id === UBLOCK);
     const busy = D.installing.includes(UBLOCK);
     return '<h2>Privacy & security</h2><div class="lead">Protections in the spirit of privacy-first browsers: fewer trackers, safer connections, less left behind.</div>' + restartNote +
+      '<h3>Halo Shield</h3>' + shieldCard() +
       '<h3>Protection</h3>' + card([
         row('Block ads and trackers', hasUb ? 'uBlock Origin Lite is installed and working on every site.' : 'Adds uBlock Origin Lite from the Chrome Web Store.', hasUb ? '<span class="state">On</span>' : busy ? '<span class="spin"></span>' : '<button class="btn" data-install="' + UBLOCK + '">Add blocker</button>'),
         tog('https_only', 'Always use secure connections (HTTPS-only)', 'Plain http:// sites on the internet are opened over https://.'),
@@ -306,10 +331,11 @@ const PAGES = {
     h += '<h3>Installed</h3><div class="card">' + (exts.length ? exts.map(e => '<div class="item" data-find="' + esc((e.name + ' ' + e.description).toLowerCase()) + '"><div class="ic">' + (e.icon ? '<img src="http://halo.localhost/exticon?id=' + encodeURIComponent(e.id) + '">' : esc((e.name || '?')[0])) + '</div><div class="t"><div class="nm">' + esc(e.name) + (e.version ? ' <span class="d" style="display:inline">' + esc(e.version) + '</span>' : '') + '</div><div class="d">' + esc(e.description || e.id) + '</div></div><div class="acts">' +
       (e.popup ? '<button class="btn ghost" data-ext="openExt" data-kind="popup" data-id="' + esc(e.id) + '">Open</button>' : '') +
       (e.options ? '<button class="btn ghost" data-ext="openExt" data-kind="options" data-id="' + esc(e.id) + '">Options</button>' : '') +
+      '<button class="btn ghost" data-pin="' + esc(e.id) + '" data-on="' + (e.pinned ? '0' : '1') + '" title="Show this extension on the Halo Bar">' + (e.pinned ? 'Unpin' : 'Pin') + '</button>' +
       '<button class="btn ghost" data-ext="removeExt" data-id="' + esc(e.id) + '">Remove</button><button class="tog' + (e.enabled ? ' on' : '') + '" data-exttog="' + esc(e.id) + '" title="On / off"></button></div></div>').join('') : '<div class="empty">No extensions yet.</div>') + '</div>';
     const rec = RECOMMENDED.filter(r => !exts.some(e => e.store_id === r[0]));
     if (rec.length) h += '<h3>Popular</h3><div class="card">' + rec.map(r => '<div class="item"><div class="ic">' + esc(r[1][0]) + '</div><div class="t"><div class="nm">' + r[1] + '</div><div class="d">' + r[2] + '</div></div><div class="acts">' + (D.installing.includes(r[0]) ? '<span class="spin"></span>' : '<button class="btn" data-install="' + r[0] + '">Add</button>') + '</div></div>').join('') + '</div>';
-    h += '<div class="lead" style="margin-top:14px;font-size:12.5px">Extensions run inside the page engine. Their toolbar pop-ups open as a tab here, because the engine has no extension toolbar.</div>';
+    h += '<div class="lead" style="margin-top:14px;font-size:12.5px">Pinned extensions get a button on the Halo Bar. The engine has no extension toolbar, so a pop-up opens as a tab.</div>';
     return h;
   },
   system() {
@@ -339,7 +365,7 @@ const PAGES = {
 
 function render(force) {
   if (!D) return;
-  haloApplyTheme(document.body, D.settings);
+  haloApplyTheme(document.body, D.settings, 'settings');
   document.body.classList.toggle('nomotion', D.settings.animations === false);
   // don't redraw under someone typing
   const a = document.activeElement;
@@ -380,6 +406,8 @@ document.addEventListener('click', e => {
   const g = e.target.closest('[data-seg]'); if (g) { set(g.dataset.seg, g.dataset.v); return; }
   const th = e.target.closest('[data-theme]'); if (th) { set('theme', th.dataset.theme); set('custom_bg', false); return; }
   const r = e.target.closest('[data-reset]'); if (r) { set(r.dataset.reset, ''); return; }
+  const so = e.target.closest('[data-shield-on]'); if (so) { post({ cmd: 'shieldSite', site: so.dataset.shieldOn, off: false }); return; }
+  const pn = e.target.closest('[data-pin]'); if (pn) { post({ cmd: 'pinExt', ext: pn.dataset.pin, on: pn.dataset.on === '1' }); return; }
   const ins = e.target.closest('[data-install]'); if (ins) { post({ cmd: 'installExt', store: ins.dataset.install }); return; }
   const o = e.target.closest('[data-open]'); if (o) { post({ cmd: 'open', url: o.dataset.open, newTab: true }); return; }
   const dl = e.target.closest('[data-dl]'); if (dl) { post({ cmd: dl.dataset.dl, id: +dl.dataset.id }); return; }
