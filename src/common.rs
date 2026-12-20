@@ -16,10 +16,17 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const NEWTAB: &str = "http://halo.localhost/newtab";
 pub const SETTINGS: &str = "http://halo.localhost/settings";
 pub const UI_URL: &str = "http://halo.localhost/ui";
+/// Pages that open a panel on the Halo Bar instead of a tab.
+pub const HISTORY_URL: &str = "http://halo.localhost/history";
+pub const BOOKMARKS_URL: &str = "http://halo.localhost/bookmarks";
 const UI_HTML: &str = include_str!("ui.html");
 const NEWTAB_HTML: &str = include_str!("newtab.html");
 const SETTINGS_HTML: &str = include_str!("settings.html");
+const ERROR_HTML: &str = include_str!("error.html");
 pub const THEMES_JS: &str = include_str!("themes.js");
+/// Reader mode and find-in-page, run inside the page on request.
+pub const READER_JS: &str = include_str!("reader.js");
+pub const FIND_JS: &str = include_str!("find.js");
 
 /// Engine switches handed to Blink/V8. The same switches are compiled into the
 /// original (GPU rasterization, zero-copy uploads, parallel downloading).
@@ -79,6 +86,11 @@ addEventListener('keydown', e => {
   else if (c && !e.shiftKey && !e.altKey && k === 'd') cmd = 'bookmark';
   else if (c && !e.shiftKey && !e.altKey && k === 'j') cmd = 'downloads';
   else if (c && !e.shiftKey && !e.altKey && k === ',') cmd = 'settings';
+  else if (c && !e.shiftKey && !e.altKey && k === 'f') cmd = 'find';
+  else if (c && !e.shiftKey && !e.altKey && k === 'h') cmd = 'history';
+  else if (c && e.shiftKey && !e.altKey && k === 'o') cmd = 'bookmarks';
+  else if (c && e.altKey && !e.shiftKey && k === 'r') cmd = 'reader';
+  else if (!c && !e.shiftKey && !e.altKey && k === 'f11') cmd = 'focusmode';
   else if (c && !e.shiftKey && !e.altKey && /^[1-9]$/.test(k)) cmd = 'tab' + k;
   if (cmd) { e.preventDefault(); e.stopImmediatePropagation(); post({ t: 'key', cmd }); }
 }, true);
@@ -91,6 +103,20 @@ addEventListener('DOMContentLoaded', icon); addEventListener('load', icon);
 const media = () => post({ t: 'media', on: Array.from(document.querySelectorAll('video,audio')).some(m => !m.paused && !m.muted && m.volume > 0) });
 ['play', 'pause', 'ended', 'volumechange', 'emptied'].forEach(ev => document.addEventListener(ev, media, true));
 const url = () => post({ t: 'url', href: location.href });
+// Does this page look like an article? (the Reader button appears in the address bar)
+let wasReadable = null;
+function readable() {
+  try {
+    if (location.hostname === 'halo.localhost') return;
+    const scope = document.querySelector('article, [role=main], main') || document.body;
+    if (!scope) return;
+    const ps = Array.from(scope.querySelectorAll('p')).filter(p => (p.innerText || '').trim().length > 80);
+    const words = ps.reduce((n, p) => n + p.innerText.trim().split(/\s+/).length, 0);
+    const on = ps.length >= 3 && words >= 250;
+    if (on !== wasReadable) { wasReadable = on; post({ t: 'article', on }); }
+  } catch (e) {}
+}
+addEventListener('load', () => { readable(); setTimeout(readable, 2500); });
 for (const f of ['pushState', 'replaceState']) { const o = history[f]; history[f] = function () { const r = o.apply(this, arguments); url(); return r; }; }
 addEventListener('popstate', url); addEventListener('hashchange', url);
 })();"#;
@@ -115,6 +141,20 @@ pub enum Ev {
     ExtChanged,
     Account(Result<crate::store::Account, String>),
     GoogleUrl(String),
+    /// tab, address, kind, code: a page could not be shown (Halo shows its own error page)
+    NavFailed(u32, String, String, String),
+    /// tab, address, status: the website answered with an error status
+    HttpStatus(u32, String, i32),
+    /// tab, kind: Halo Shield stopped a request
+    Shielded(u32, u8),
+    /// tab, zoom: the page's zoom changed
+    Zoomed(u32, f64),
+    /// tab, halo:// address: a chrome:// or edge:// address was opened
+    GoInternal(u32, String),
+    /// current match, number of matches (find in page)
+    Found(i32, i32),
+    /// tab, its address, the HTTP status it came with, and whether the page that came with it is empty
+    BlankPage(u32, String, i32, bool),
 }
 
 /// What the page handlers (which may run on other threads) need to read.
@@ -124,6 +164,8 @@ pub struct Shared {
     pub dir: PathBuf,
     pub settings: Settings,
     pub ext_icons: HashMap<String, PathBuf>,
+    /// Requests Halo Shield has stopped so far (shown on the new tab page).
+    pub shield_total: u64,
 }
 
 pub struct Tab {
@@ -135,6 +177,11 @@ pub struct Tab {
     pub pinned: bool,
     pub media: bool,
     pub zoom: f64,
+    pub muted: bool,
+    /// The page looks like an article (Reader mode makes sense).
+    pub readable: bool,
+    /// Stopped by Halo Shield on this page: ads, trackers, fingerprinting, miners.
+    pub blocked: [u32; 4],
     pub view: Option<WebView>,
     pub last_active: Instant,
     /// The address the tab was opened with, and whether it has shown a real page since.
@@ -153,6 +200,9 @@ impl Tab {
             pinned,
             media: false,
             zoom,
+            muted: false,
+            readable: false,
+            blocked: [0; 4],
             view: None,
             last_active: Instant::now(),
             opened: url.into(),
@@ -198,10 +248,60 @@ pub struct App {
     pub dl_changed: bool,
     /// Hidden page views kept alive until their download finishes (closing one would stop it).
     pub parked: std::collections::HashMap<String, WebView>,
+    /// Shield and certificate rules the engine hooks read.
+    pub rules: crate::engine::SharedRules,
+    /// Windows is in dark mode (reported by the frame).
+    pub sys_dark: bool,
+    /// Find in page: the last search text.
+    pub find_text: String,
+    /// Error pages being put in place: tab, address of the error page, since when.
+    pub pending_error: Vec<(u32, String, Instant)>,
 }
 
 pub fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Windows is set to dark mode for apps (the "system" theme follows this).
+#[cfg(windows)]
+pub fn system_dark() -> bool {
+    use winreg::RegKey;
+    use winreg::enums::HKEY_CURRENT_USER;
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|k| k.get_value::<u32, _>("AppsUseLightTheme"))
+        .map(|v| v == 0)
+        .unwrap_or(true)
+}
+
+#[cfg(not(windows))]
+pub fn system_dark() -> bool {
+    true
+}
+
+/// Whether the look is dark: the picture's text choice, Windows' mode for the "system" theme,
+/// otherwise the theme's own.
+pub fn is_dark(s: &Settings, sys_dark: bool) -> bool {
+    if s.custom_bg {
+        return s.custom_dark;
+    }
+    match s.theme.as_str() {
+        "system" => sys_dark,
+        "rose" | "lavender" | "sand" | "paper" => false,
+        _ => true,
+    }
+}
+
+/// The colour shown before the frame or one of our pages paints (so nothing flashes white).
+/// Minimal look: flat greys. Glass look: the deep blue of the translucent frame.
+pub fn backdrop(s: &Settings, sys_dark: bool) -> wry::RGBA {
+    let dark = is_dark(s, sys_dark);
+    match (s.ui_style == "glass", dark) {
+        (true, true) => (14, 16, 30, 255),
+        (true, false) => (244, 242, 248, 255),
+        (false, true) => (24, 24, 28, 255),
+        (false, false) => (240, 240, 244, 255),
+    }
 }
 
 pub fn is_internal(url: &str) -> bool {
@@ -250,6 +350,10 @@ pub fn resolve(settings: &Settings, text: &str) -> String {
     if is_local_path(t) {
         return file_url(t);
     }
+    // chrome://, edge:// and about: addresses open Halo's own pages instead of another browser's.
+    if let Some(target) = crate::pages::internal_target(t) {
+        return if target.starts_with("halo://") { resolve(settings, &target) } else { target };
+    }
     let lower = t.to_lowercase();
     if let Some(rest) = lower.strip_prefix("halo://") {
         let rest = rest.trim_end_matches('/');
@@ -259,10 +363,7 @@ pub fn resolve(settings: &Settings, text: &str) -> String {
         }
         return format!("http://halo.localhost/{rest}");
     }
-    for p in [
-        "http://", "https://", "file://", "about:", "data:", "view-source:", "edge://", "chrome://", "extension://",
-        "chrome-extension://",
-    ] {
+    for p in ["http://", "https://", "file://", "about:", "data:", "view-source:", "extension://", "chrome-extension://"] {
         if lower.starts_with(p) {
             return t.into();
         }
@@ -341,10 +442,13 @@ pub fn protocol(
             "/ui" => (200, html, Cow::Borrowed(UI_HTML.as_bytes())),
             "/newtab" => (200, html, Cow::Borrowed(NEWTAB_HTML.as_bytes())),
             "/settings" => (200, html, Cow::Borrowed(SETTINGS_HTML.as_bytes())),
+            "/error" => (200, html, Cow::Borrowed(ERROR_HTML.as_bytes())),
             "/themes.js" => (200, "text/javascript; charset=utf-8".into(), Cow::Borrowed(THEMES_JS.as_bytes())),
             "/newtab.json" => {
                 let s = shared.lock().unwrap();
-                (200, "application/json".into(), Cow::Owned(s.newtab_json.clone().into_bytes()))
+                let mut v: serde_json::Value = serde_json::from_str(&s.newtab_json).unwrap_or_else(|_| serde_json::json!({}));
+                v["shield_total"] = serde_json::json!(s.shield_total);
+                (200, "application/json".into(), Cow::Owned(v.to_string().into_bytes()))
             }
             "/bg" => {
                 let (dir, mime) = {

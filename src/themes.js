@@ -1,5 +1,13 @@
-// Shared theme list for the browser frame and the new tab page.
+// Shared look for the browser frame, the new tab page, Settings and the error page.
+//
+// Two interface styles (Settings → Appearance):
+//   minimal  flat, quiet greys like Helium; the theme only brings light/dark and the accent
+//            (and, on the new tab page, its background)
+//   glass    the classic translucent frame over the theme's background
 window.HALO_THEMES = [
+  // "system" follows Windows' light/dark setting.
+  { id: 'system', name: 'System', dark: 'auto', flat: true, accent: '#8b7cf6',
+    bg: 'linear-gradient(115deg,#f0f0f4 50%,#18181c 50%)' },
   { id: 'aurora', name: 'Aurora', dark: true, accent: '#5eead4',
     bg: 'radial-gradient(1100px 650px at 8% 0%, rgba(94,234,212,.38), transparent 60%), radial-gradient(900px 700px at 95% 25%, rgba(129,140,248,.45), transparent 60%), radial-gradient(800px 500px at 50% 110%, rgba(236,72,153,.25), transparent 60%), linear-gradient(135deg,#070b18,#101a33 55%,#0b1222)' },
   { id: 'dynamic', name: 'Dynamic', dark: true, accent: '#c4b5fd', animated: true,
@@ -14,40 +22,110 @@ window.HALO_THEMES = [
     bg: 'radial-gradient(900px 600px at 85% 0%, rgba(163,230,53,.25), transparent 60%), linear-gradient(150deg,#03140b,#14532d 55%,#365314)' },
   { id: 'midnight', name: 'Midnight', dark: true, accent: '#a5b4fc',
     bg: 'radial-gradient(2px 2px at 20% 30%, #fff8, transparent), radial-gradient(1.5px 1.5px at 70% 20%, #fff7, transparent), radial-gradient(1.5px 1.5px at 40% 70%, #fff6, transparent), radial-gradient(2px 2px at 85% 60%, #fff6, transparent), radial-gradient(1px 1px at 10% 85%, #fff8, transparent), linear-gradient(180deg,#05060c,#0d1020)' },
-  { id: 'graphite', name: 'Graphite', dark: true, accent: '#e4e4e7', bg: 'linear-gradient(180deg,#1c1c1f,#141416)' },
+  { id: 'graphite', name: 'Graphite', dark: true, flat: true, accent: '#e4e4e7', bg: 'linear-gradient(180deg,#1c1c1f,#141416)' },
   { id: 'rose', name: 'Rose', dark: false, accent: '#e11d48',
     bg: 'radial-gradient(900px 600px at 0% 0%, rgba(251,113,133,.35), transparent 60%), linear-gradient(135deg,#fff1f2,#fecdd3 55%,#fbcfe8)' },
   { id: 'lavender', name: 'Lavender', dark: false, accent: '#7c3aed',
     bg: 'radial-gradient(900px 600px at 100% 0%, rgba(167,139,250,.35), transparent 60%), linear-gradient(135deg,#f5f3ff,#ddd6fe 60%,#e0e7ff)' },
   { id: 'sand', name: 'Sand', dark: false, accent: '#b45309', bg: 'linear-gradient(160deg,#fefce8,#fde68a 70%,#fcd34d)' },
-  { id: 'paper', name: 'Paper', dark: false, accent: '#2563eb', bg: 'linear-gradient(180deg,#f7f7f8,#ececef)' }
+  { id: 'paper', name: 'Paper', dark: false, flat: true, accent: '#2563eb', bg: 'linear-gradient(180deg,#f7f7f8,#ececef)' }
 ];
 
 window.haloTheme = function (id) {
   return window.HALO_THEMES.find(t => t.id === id) || window.HALO_THEMES[0];
 };
 
-// Paint a root element with the chosen theme and background.
-window.haloApplyTheme = function (el, s) {
+window.haloSystemDark = function () {
+  try { return window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { return true; }
+};
+
+// Call back when Windows switches between light and dark.
+window.haloOnScheme = function (cb) {
+  try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', cb); } catch (e) {}
+};
+
+// Is this look dark? (the picture's text choice, Windows' mode for "system", otherwise the theme's own)
+window.haloIsDark = function (s) {
   const t = window.haloTheme(s.theme);
-  const dark = s.custom_bg ? s.custom_dark : t.dark;
+  if (s.custom_bg) return !!s.custom_dark;
+  return t.dark === 'auto' ? window.haloSystemDark() : !!t.dark;
+};
+
+// The flat greys of the minimal style. Chosen to sit together: frame < field < card on dark, the reverse on light.
+const FLAT = {
+  dark:  { chrome: '#18181c', page: '#121216', field: '#25252b', card: '#1c1c22', fg: '#ececf0', dim: '#9b9ba6', line: 'rgba(255,255,255,.08)', hover: 'rgba(255,255,255,.07)', active: '#2b2b32' },
+  light: { chrome: '#f0f0f4', page: '#fafafc', field: '#e4e4ea', card: '#ffffff', fg: '#1b1b20', dim: '#6a6a75', line: 'rgba(0,0,0,.09)', hover: 'rgba(0,0,0,.06)', active: '#ffffff' }
+};
+
+// Paint a root element with the chosen theme.
+//   where: 'frame' (the browser frame), 'newtab', or anything else (Settings, error page).
+window.haloApplyTheme = function (el, s, where) {
+  const t = window.haloTheme(s.theme);
+  const dark = window.haloIsDark(s);
+  const glass = s.ui_style === 'glass';
   const accent = s.accent || t.accent;
+  // A translucent look needs a picture or a gradient behind it: the "system" theme borrows one.
+  const gt = t.id === 'system' ? window.haloTheme(dark ? 'aurora' : 'lavender') : t;
+  // Is the background a picture or a gradient (and the surfaces glass), or flat grey?
+  const fancy = glass || (where === 'newtab' && (!!s.custom_bg || !t.flat));
+  const F = dark ? FLAT.dark : FLAT.light;
   const st = el.style;
-  st.setProperty('--accent', accent);
-  st.setProperty('--fg', dark ? '#f4f4f5' : '#18181b');
-  st.setProperty('--fg-dim', dark ? 'rgba(244,244,245,.62)' : 'rgba(24,24,27,.6)');
-  st.setProperty('--glass', dark ? 'rgba(18,18,24,.42)' : 'rgba(255,255,255,.55)');
-  st.setProperty('--glass-strong', dark ? 'rgba(20,20,28,.82)' : 'rgba(255,255,255,.9)');
-  st.setProperty('--hover', dark ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)');
-  st.setProperty('--active', dark ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.85)');
-  st.setProperty('--border', dark ? 'rgba(255,255,255,.10)' : 'rgba(0,0,0,.08)');
-  st.setProperty('--dim', String(s.bg_dim || 0));
-  el.classList.toggle('dark', !!dark);
-  el.classList.toggle('light', !dark);
-  el.classList.toggle('animated', !s.custom_bg && !!t.animated);
-  if (s.custom_bg) {
-    st.setProperty('--bg', 'url(http://halo.localhost/bg?v=' + (s.bg_version || 0) + ') center / cover no-repeat, #111');
+
+  let bg, gdark;
+  if (fancy) {
+    bg = s.custom_bg ? 'url(http://halo.localhost/bg?v=' + (s.bg_version || 0) + ') center / cover no-repeat, #111' : gt.bg;
+    gdark = s.custom_bg ? !!s.custom_dark : !!gt.dark;
   } else {
-    st.setProperty('--bg', t.bg);
+    bg = where === 'frame' ? F.chrome : F.page;
+    gdark = dark;
   }
+  el.classList.toggle('dark', gdark);
+  el.classList.toggle('light', !gdark);
+  el.classList.toggle('flat', !glass);
+  el.classList.toggle('glass', glass);
+  el.classList.toggle('pictured', fancy);
+  el.classList.toggle('animated', fancy && !s.custom_bg && !!gt.animated);
+  st.setProperty('--bg', bg);
+  st.setProperty('--accent', accent);
+  st.setProperty('--onaccent', window.haloOnAccent(accent));
+  st.setProperty('--dim', fancy ? String(s.bg_dim || 0) : '0'); // dimming only makes sense over a picture or gradient
+
+  if (fancy) {
+    st.setProperty('--fg', gdark ? '#f4f4f5' : '#18181b');
+    st.setProperty('--fg-dim', gdark ? 'rgba(244,244,245,.62)' : 'rgba(24,24,27,.6)');
+    st.setProperty('--glass', gdark ? 'rgba(18,18,24,.42)' : 'rgba(255,255,255,.55)');
+    st.setProperty('--glass-strong', gdark ? 'rgba(20,20,28,.82)' : 'rgba(255,255,255,.9)');
+    st.setProperty('--hover', gdark ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)');
+    st.setProperty('--active', gdark ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.85)');
+    st.setProperty('--border', gdark ? 'rgba(255,255,255,.10)' : 'rgba(0,0,0,.08)');
+  } else {
+    st.setProperty('--fg', F.fg);
+    st.setProperty('--fg-dim', F.dim);
+    st.setProperty('--glass', F.card);
+    st.setProperty('--glass-strong', F.card);
+    st.setProperty('--hover', F.hover);
+    st.setProperty('--active', F.active);
+    st.setProperty('--border', F.line);
+  }
+  // Surfaces of the flat frame (the glass look leaves the frame see-through).
+  st.setProperty('--chrome', glass ? 'transparent' : F.chrome);
+  st.setProperty('--field', glass ? 'var(--glass)' : F.field);
+  st.setProperty('--card', F.card);
+  st.setProperty('--page', F.page);
+  st.setProperty('--line', F.line);
+
+  if (!document.getElementById('halo-flat-style')) {
+    const css = document.createElement('style');
+    css.id = 'halo-flat-style';
+    css.textContent = 'body.flat:not(.pictured) *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}';
+    document.head.appendChild(css);
+  }
+};
+
+// Text colour that reads on the accent (black on light accents, white on dark ones).
+window.haloOnAccent = function (hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return '#111';
+  const n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#111' : '#fff';
 };

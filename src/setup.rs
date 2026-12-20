@@ -292,7 +292,7 @@ fn install(o: &Opts, step: &dyn Fn(u32, &str)) -> Result<PathBuf, String> {
     let mut store = crate::store::Store::load(&data);
     store.settings.theme = o.theme.clone();
     store.settings.custom_bg = false;
-    store.settings.layout = if o.layout == "horizontal" { "horizontal".into() } else { "vertical".into() };
+    store.settings.layout = if o.layout == "vertical" { "vertical".into() } else { "horizontal".into() };
     store.settings.engine = o.engine.clone();
     // Whoever is signed in when Install is pressed (nobody if they skipped or signed out).
     store.account = o.account.clone();
@@ -508,8 +508,8 @@ pub fn run(mode: Mode, shot: Option<PathBuf>) {
                             desktop: v["desktop"].as_bool().unwrap_or(true),
                             start_menu: v["startMenu"].as_bool().unwrap_or(true),
                             browser: v["browser"].as_bool().unwrap_or(true),
-                            theme: v["theme"].as_str().unwrap_or("aurora").to_string(),
-                            layout: v["layout"].as_str().unwrap_or("vertical").to_string(),
+                            theme: v["theme"].as_str().unwrap_or("system").to_string(),
+                            layout: v["layout"].as_str().unwrap_or("horizontal").to_string(),
                             engine: v["engine"].as_str().unwrap_or("google").to_string(),
                             account: account.clone(),
                         };

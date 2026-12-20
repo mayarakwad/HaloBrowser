@@ -143,11 +143,11 @@ footer .sp { flex: 1; }
   </section>
   <section class="page" data-p="look">
     <h1>Make it yours</h1>
-    <p class="lead">Pick a starting look. You can change all of it later in Settings.</p>
+    <p class="lead">Halo starts clean and minimal. A theme colours the new tab page and the accent; Settings can also switch the whole window to Glass. Change any of it later.</p>
     <label class="field">Theme</label>
     <div class="themes" id="themes"></div>
     <label class="field">Tabs</label>
-    <div class="seg" data-g="layout"><button data-v="vertical">Side tabs</button><button data-v="horizontal">Top tabs</button></div>
+    <div class="seg" data-g="layout"><button data-v="horizontal">Top tabs</button><button data-v="vertical">Side tabs</button></div>
     <label class="field">Search engine</label>
     <div class="seg" data-g="engine"><button data-v="google">Google</button><button data-v="duckduckgo">DuckDuckGo</button><button data-v="bing">Bing</button><button data-v="brave">Brave</button><button data-v="ecosia">Ecosia</button></div>
   </section>
@@ -183,7 +183,7 @@ footer .sp { flex: 1; }
 const post = m => window.ipc.postMessage(JSON.stringify(m));
 const $ = s => document.querySelector(s);
 const S = window.SETUP || { mode: 'install', version: '', default_dir: '' };
-const opts = { dir: S.installed_dir || S.default_dir, startMenu: true, desktop: true, browser: true, launch: true, removeData: false, theme: 'aurora', layout: 'vertical', engine: 'google' };
+const opts = { dir: S.installed_dir || S.default_dir, startMenu: true, desktop: true, browser: true, launch: true, removeData: false, theme: 'system', layout: 'horizontal', engine: 'google' };
 const FLOW = S.mode === 'install' ? ['welcome', 'account', 'options', 'look', 'work', 'done'] : ['confirm', 'work', 'done'];
 const NAMES = { welcome: 'Welcome', account: 'Account', options: 'Location', look: 'Look', work: S.mode === 'install' ? 'Install' : 'Remove', done: 'Finish', confirm: 'Confirm' };
 let at = 0, busy = false;

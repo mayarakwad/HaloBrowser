@@ -65,14 +65,21 @@ pub struct Settings {
     pub extensions_enabled: bool,
     /// Microsoft Defender SmartScreen checks downloads and sites for danger.
     pub safe_downloads: bool,
+    // Look and Halo Bar
+    /// "minimal" (flat, like Helium) or "glass" (the classic translucent frame).
+    pub ui_style: String,
+    /// The slim bar on the right: Shield, page tools, bookmarks, history, downloads, extensions.
+    pub halo_bar: bool,
+    /// Halo Shield: stop known ad, tracking, fingerprinting and mining hosts.
+    pub shield: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            theme: "aurora".into(),
+            theme: "system".into(),
             accent: String::new(),
-            layout: "vertical".into(),
+            layout: "horizontal".into(),
             collapsed: false,
             engine: "google".into(),
             custom_bg: false,
@@ -120,6 +127,9 @@ impl Default for Settings {
             default_zoom: 1.0,
             extensions_enabled: true,
             safe_downloads: true,
+            ui_style: "minimal".into(),
+            halo_bar: true,
+            shield: true,
         }
     }
 }
@@ -178,6 +188,8 @@ pub struct Extension {
     pub popup: String,
     pub options: String,
     pub icon: String,
+    /// Shown as a button on the Halo Bar.
+    pub pinned: bool,
 }
 
 /// Who is signed in to Halo on this computer.
@@ -210,6 +222,13 @@ pub struct Store {
     pub account: Option<Account>,
     /// A local Halo account kept on this computer while signed out, so you can log in again.
     pub local_account: Option<Account>,
+    /// Halo Shield: everything stopped so far, by kind (ads, trackers, fingerprinting, miners).
+    pub shield_total: u64,
+    pub shield_kinds: [u64; 4],
+    /// Stopped per day (days since 1970), the last two weeks.
+    pub shield_days: Vec<(u64, u32)>,
+    /// Sites where the Shield is switched off.
+    pub shield_off: Vec<String>,
 }
 
 pub const HISTORY_LIMIT: usize = 2000;
@@ -252,6 +271,33 @@ impl Store {
                 }
             }
         }
+    }
+
+    /// Count one request stopped by Halo Shield.
+    pub fn shield_hit(&mut self, kind: usize, now: u64) {
+        let day = now / 86_400;
+        self.shield_total += 1;
+        self.shield_kinds[kind.min(3)] += 1;
+        match self.shield_days.last_mut() {
+            Some((d, n)) if *d == day => *n += 1,
+            _ => {
+                self.shield_days.push((day, 1));
+                let keep = day.saturating_sub(13);
+                self.shield_days.retain(|(d, _)| *d >= keep);
+            }
+        }
+    }
+
+    /// Stopped per day for the last seven days, oldest first (today is the last one).
+    pub fn shield_week(&self, now: u64) -> [u32; 7] {
+        let today = now / 86_400;
+        let mut out = [0u32; 7];
+        for (d, n) in &self.shield_days {
+            if *d <= today && today - *d < 7 {
+                out[(6 - (today - *d)) as usize] = *n;
+            }
+        }
+        out
     }
 
     pub fn set_title(&mut self, url: &str, title: &str) {
