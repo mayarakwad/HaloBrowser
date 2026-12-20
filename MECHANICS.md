@@ -56,6 +56,14 @@ Pages run on Blink + V8 through the WebView2 runtime; the frame is written in Ru
 - Counters: per page (reset when a new page loads), all time, and the last seven days; shown in the Halo Bar's Shield panel, Settings → Privacy & security, and the new tab page.
 - Off switch for everything (Settings) and for one site (Shield panel; listed in Settings where it can be turned on again). Takes effect on the next load.
 
+## Halo's own questions (1.3.1)
+
+- The engine would ask "Add *name* to Microsoft Edge?" when the Chrome Web Store's own install button is pressed. Halo takes that over inside the store page (`CONTENT_JS`): `chrome.webstorePrivate.beginInstall*` / `install` are replaced (answering "user cancelled" so the store resets), a capture-phase click on "Add to Chrome" is caught as a fallback, and the label reads "Add to Halo". Both send `{t:'ext', id}`; Halo only accepts it from a tab that is on the store itself.
+- Every install (store, link, file, unpacked folder) is unpacked first and then waits in `App.pending_ext`. The frame shows "Add *name* to Halo?" with the extension's icon, version and what it can do (`perms.rs`, from the manifest's permissions, host permissions and content-script sites). Add hands the folder to the engine; Cancel deletes what was downloaded (never a folder the person picked, never the files of an extension already added). Escape cancels.
+- Permission questions: the engine's `PermissionRequested` event is handled in `engine.rs` after wry's own handler. If Settings already said allow or block, nothing changes; if it is still undecided, the request is held (deferral) and Halo shows a bar under the toolbar (page stays visible, only shrinks). Allow / Block are remembered by the engine for that site; the ✕ answers "no" without remembering. A tab that navigates, sleeps or closes answers "no". Kinds Halo has no words for keep the engine's own pop-up.
+- The right-click menu keeps the engine's ordinary items; entries whose name or label mention Microsoft, Edge, Bing, Copilot, Share, Web capture, Collections, Immersive Reader or Read aloud are removed, with stray separators (`pages::is_foreign_menu_item`, `separators_to_drop`).
+- Still the engine's own: the PDF viewer, DevTools (F12), print preview, JavaScript alert / confirm dialogs, the sign-in dialog of password-protected sites, and the SmartScreen warning for dangerous sites (turn it off in Settings → Privacy & security).
+
 ## Halo's own pages (1.2)
 
 - The engine's built-in error pages are switched off. A failed page load becomes `halo.localhost/error` with the failed address in it; the address bar still shows the failed address, Reload and Back work, and the failed address is what a saved session keeps.

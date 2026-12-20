@@ -152,6 +152,51 @@ pub fn internal_target(url: &str) -> Option<String> {
     })
 }
 
+/// Is this entry of the engine's right-click menu one of Microsoft's extras (Share, Web capture,
+/// Copilot, Bing search, Collections…)? Halo removes those and keeps the ordinary items.
+pub fn is_foreign_menu_item(name: &str, label: &str) -> bool {
+    let t = format!("{} {}", name, label).to_lowercase();
+    [
+        "bing", "edge", "microsoft", "copilot", "share", "web capture", "webcapture", "web select", "webselect",
+        "collections", "immersive", "read aloud", "readaloud", "search the web", "searchweb",
+    ]
+    .iter()
+    .any(|k| t.contains(k))
+}
+
+/// After items were removed from a menu: which separators to take out too (leading, trailing and
+/// doubled ones). `is_separator` has one entry per item; the answer is highest index first.
+pub fn separators_to_drop(is_separator: &[bool]) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut kept_any = false;
+    let mut last_was_sep = false;
+    for (i, &sep) in is_separator.iter().enumerate() {
+        if sep {
+            if !kept_any || last_was_sep {
+                out.push(i);
+            } else {
+                last_was_sep = true;
+            }
+        } else {
+            kept_any = true;
+            last_was_sep = false;
+        }
+    }
+    // a separator kept just before the end goes too
+    let mut i = is_separator.len();
+    while i > 0 {
+        i -= 1;
+        if !is_separator[i] {
+            break;
+        }
+        if !out.contains(&i) {
+            out.push(i);
+        }
+    }
+    out.sort_unstable_by(|a, b| b.cmp(a));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,5 +246,26 @@ mod tests {
         let flags = internal_target("chrome://flags").unwrap();
         assert!(is_error_page(&flags));
         assert!(flags.contains("k=internal"));
+    }
+
+    #[test]
+    fn microsoft_extras_leave_the_menu() {
+        for (n, l) in [("share", "Share"), ("webCapture", "Web capture"), ("other", "Search Bing for \"x\""), ("other", "Ask Copilot"),
+                       ("other", "Add page to Collections"), ("other", "Open in Microsoft Edge")] {
+            assert!(is_foreign_menu_item(n, l), "{n} {l}");
+        }
+        for (n, l) in [("back", "Back"), ("saveAs", "Save as"), ("copy", "Copy"), ("selectAll", "Select all"),
+                       ("inspectElement", "Inspect"), ("openLinkInNewWindow", "Open link in new window")] {
+            assert!(!is_foreign_menu_item(n, l), "{n} {l}");
+        }
+    }
+
+    #[test]
+    fn stray_separators_are_removed() {
+        // item, sep, (removed item), sep, item, sep
+        assert_eq!(separators_to_drop(&[false, true, true, false, true]), vec![4, 2]);
+        assert_eq!(separators_to_drop(&[true, false, true, false]), vec![0]);
+        assert_eq!(separators_to_drop(&[false, false]), Vec::<usize>::new());
+        assert_eq!(separators_to_drop(&[true, true]), vec![1, 0]);
     }
 }

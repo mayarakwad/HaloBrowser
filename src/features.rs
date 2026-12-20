@@ -166,7 +166,12 @@ impl App {
             return;
         };
         if !self.boot.extensions_enabled {
-            self.ext_error = "Extensions are switched off in Settings (System). Turn them on and restart.".into();
+            self.ext_error = if crate::private::on() {
+                "Extensions are not available in a private window.".into()
+            } else {
+                "Extensions are switched off in Settings (System). Turn them on and restart.".into()
+            };
+            self.toast(&self.ext_error.clone());
             self.push();
             return;
         }
@@ -209,29 +214,102 @@ impl App {
         }
     }
 
+    /// An extension is unpacked: Halo asks (in its own window) before it is added.
     pub fn ext_unpacked(&mut self, store_id: String, r: Result<PathBuf, String>) {
+        self.installing.retain(|i| *i != store_id);
         match r {
             Ok(folder) => {
-                let p = self.proxy.clone();
-                let (sid, f2) = (store_id.clone(), folder.clone());
-                if let Err(e) = ext::add(
-                    &self.ui,
-                    &folder,
-                    Box::new(move |res| {
-                        let _ = p.send_event(Ev::ExtAdded(sid, f2, res));
-                    }),
-                ) {
-                    self.installing.retain(|i| *i != store_id);
-                    self.ext_error = e;
-                    self.push();
-                }
+                let m = ext::read_manifest(&folder);
+                let name = if m.name.is_empty() {
+                    folder.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Extension".into())
+                } else {
+                    m.name.clone()
+                };
+                let icon = Some(m.icon.as_str()).filter(|i| !i.is_empty()).map(|i| folder.join(i)).filter(|p| p.exists());
+                let update = !store_id.is_empty() && self.store.extensions.iter().any(|x| x.store_id == store_id);
+                let discard = folder.starts_with(ext::extensions_dir(&self.dir));
+                self.pending_ext.retain(|p| p.folder != folder);
+                self.pending_ext.push(PendingExt {
+                    store_id,
+                    perms: ext::permissions_of(&folder),
+                    folder,
+                    name,
+                    version: m.version,
+                    description: m.description,
+                    icon,
+                    discard,
+                    update,
+                });
+                self.refresh_shared();
             }
             Err(e) => {
-                self.installing.retain(|i| *i != store_id);
+                eprintln!("extension failed: {e}");
+                self.toast("Couldn't add that extension");
                 self.ext_error = e;
-                self.push();
             }
         }
+        self.push();
+    }
+
+    /// The answer to Halo's "Add this extension?" window.
+    pub fn ext_confirm(&mut self, yes: bool) {
+        if self.pending_ext.is_empty() {
+            return;
+        }
+        let p = self.pending_ext.remove(0);
+        if yes {
+            self.ext_register(p.store_id, p.folder);
+        } else if p.discard && !p.update {
+            let _ = std::fs::remove_dir_all(&p.folder);
+        }
+        self.refresh_shared();
+        self.push();
+    }
+
+    /// Give an unpacked extension to the engine.
+    fn ext_register(&mut self, store_id: String, folder: PathBuf) {
+        if !store_id.is_empty() && !self.installing.contains(&store_id) {
+            self.installing.push(store_id.clone());
+        }
+        let p = self.proxy.clone();
+        let (sid, f2) = (store_id.clone(), folder.clone());
+        if let Err(e) = ext::add(
+            &self.ui,
+            &folder,
+            Box::new(move |res| {
+                let _ = p.send_event(Ev::ExtAdded(sid, f2, res));
+            }),
+        ) {
+            self.installing.retain(|i| *i != store_id);
+            self.ext_error = e;
+        }
+        self.push();
+    }
+
+    // ---------- permission questions ----------
+
+    pub fn perm_asked(&mut self, tab: u32, id: u64, site: String, what: String) {
+        self.perm_asks.push(PermAsk { tab, id, site, what });
+        self.push();
+    }
+
+    /// The person answered a permission bar. `remember` keeps the answer for that site.
+    pub fn perm_answer(&mut self, id: u64, allow: bool, remember: bool) {
+        crate::engine::answer_permission(id, allow, remember);
+        self.perm_asks.retain(|a| a.id != id);
+        self.push();
+    }
+
+    /// A tab went away or moved on: its questions are answered "no" (and not remembered).
+    pub fn perm_drop(&mut self, tab: u32) {
+        let gone: Vec<u64> = self.perm_asks.iter().filter(|a| a.tab == tab).map(|a| a.id).collect();
+        if gone.is_empty() {
+            return;
+        }
+        for id in gone {
+            crate::engine::answer_permission(id, false, false);
+        }
+        self.perm_asks.retain(|a| a.tab != tab);
     }
 
     pub fn ext_added(&mut self, store_id: String, folder: PathBuf, r: Result<ext::EngineExt, String>) {
@@ -501,6 +579,8 @@ impl App {
             // extensions
             "installExt" => self.ext_install_store(&s("store")),
             "installExtFile" => self.ext_install_file(),
+            "extConfirm" => self.ext_confirm(v["yes"].as_bool().unwrap_or(false)),
+            "permAnswer" => self.perm_answer(v["id"].as_u64().unwrap_or(0), v["allow"].as_bool().unwrap_or(false), v["remember"].as_bool().unwrap_or(true)),
             "loadUnpacked" => self.ext_load_unpacked(),
             "removeExt" => self.ext_remove(&s("ext")),
             "toggleExt" => {
@@ -662,6 +742,15 @@ impl App {
                 let m = v["m"].to_string();
                 self.on_ui(&m);
             }
+            // The Chrome Web Store's own install button: only from the store itself.
+            "ext" => {
+                let url = self.tabs[i].url.clone();
+                if url.starts_with("https://chromewebstore.google.com/") || url.starts_with("https://chrome.google.com/webstore") {
+                    if let Some(sid) = ext::store_id_from(v["id"].as_str().unwrap_or("")) {
+                        self.ext_install_store(&sid);
+                    }
+                }
+            }
             "icon" => {
                 let href = v["href"].as_str().unwrap_or("");
                 if href.len() < 2048 && (href.starts_with("http") || href.starts_with("data:image") || href.is_empty()) {
@@ -724,7 +813,8 @@ impl App {
                         t.readable = false;
                         t.tint.clear();
                     }
-                    if t.url != u {
+                    let moved = t.url != u;
+                    if moved {
                         t.icon.clear();
                         t.media = false;
                         if is_internal(&t.url) != is_internal(&u) {
@@ -735,6 +825,9 @@ impl App {
                     }
                     t.url = u;
                     t.loading = true;
+                    if moved {
+                        self.perm_drop(id);
+                    }
                     self.push();
                 }
             }
@@ -813,6 +906,7 @@ impl App {
                     self.push();
                 }
             }
+            Ev::PermAsk(tab, id, site, what) => self.perm_asked(tab, id, site, what),
             Ev::Found(cur, total) => {
                 let _ = self.ui.evaluate_script(&format!("window.halo&&halo.found({cur},{total})"));
             }

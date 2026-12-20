@@ -209,6 +209,12 @@ impl App {
             })).collect::<Vec<Value>>(),
             "version": VERSION,
             "private": crate::private::on(),
+            "ext_confirm": self.pending_ext.first().map(|p| json!({
+                "name": p.name, "version": p.version, "description": p.description, "icon": p.icon.is_some(),
+                "lines": p.perms.lines, "broad": p.perms.broad, "update": p.update, "more": self.pending_ext.len() - 1,
+                "store": !p.store_id.is_empty(),
+            })),
+            "perm_asks": self.perm_asks.iter().map(|a| json!({"id": a.id, "tab": a.tab, "site": a.site, "what": a.what})).collect::<Vec<Value>>(),
         });
         let _ = self.ui.evaluate_script(&format!("window.halo&&halo.update({state})"));
         self.push_pages();
@@ -280,6 +286,10 @@ impl App {
             .filter(|e| !e.icon.is_empty())
             .map(|e| (e.id.clone(), PathBuf::from(&e.folder).join(&e.icon)))
             .collect();
+        // the extension in "Add this extension?" is not added yet: its icon is served as "pending"
+        if let Some(p) = self.pending_ext.first().and_then(|p| p.icon.clone()) {
+            s.ext_icons.insert("pending".into(), p);
+        }
     }
 
     pub fn refresh_newtabs(&self) {
@@ -374,6 +384,7 @@ impl App {
 
     pub fn close_tab(&mut self, id: u32) {
         let Some(i) = self.index(id) else { return };
+        self.perm_drop(id);
         let t = self.tabs.remove(i);
         if let Some(real) = crate::pages::failed_url(&t.url) {
             self.closed.push(SessionTab { url: real, title: String::new(), pinned: t.pinned });
@@ -613,6 +624,7 @@ impl App {
         let limit = Duration::from_secs(mins as u64 * 60);
         let active = self.active;
         let mut changed = false;
+        let mut slept = Vec::new();
         for t in self.tabs.iter_mut() {
             if t.id == active || t.view.is_none() || t.media {
                 continue;
@@ -620,8 +632,12 @@ impl App {
             if force || t.last_active.elapsed() >= limit {
                 t.view = None;
                 t.loading = false;
+                slept.push(t.id);
                 changed = true;
             }
+        }
+        for id in slept {
+            self.perm_drop(id);
         }
         if changed {
             self.push();
