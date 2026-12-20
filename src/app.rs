@@ -181,7 +181,7 @@ impl App {
                 json!({
                     "id": t.id, "title": t.title, "url": t.url, "loading": t.loading, "icon": t.icon,
                     "pinned": t.pinned, "media": t.media, "asleep": t.view.is_none() && t.id != self.active,
-                    "zoom": t.zoom, "muted": t.muted, "readable": t.readable, "blocked": t.blocked,
+                    "zoom": t.zoom, "muted": t.muted, "readable": t.readable, "blocked": t.blocked, "tint": t.tint,
                 })
             })
             .collect();
@@ -208,6 +208,7 @@ impl App {
                 "id": d.id, "file": d.file, "state": d.state, "bytes": d.bytes, "total": d.total, "error": d.error,
             })).collect::<Vec<Value>>(),
             "version": VERSION,
+            "private": crate::private::on(),
         });
         let _ = self.ui.evaluate_script(&format!("window.halo&&halo.update({state})"));
         self.push_pages();
@@ -235,6 +236,7 @@ impl App {
             "ext_error": self.ext_error,
             "bookmarks": self.store.bookmarks.len(),
             "history": self.store.history.len(),
+            "private": crate::private::on(),
             "shield_total": self.store.shield_total,
             "shield_kinds": self.store.shield_kinds,
             "shield_off": self.store.shield_off,
@@ -265,7 +267,7 @@ impl App {
         let (name, url) = engine(&self.store.settings);
         let data = json!({
             "settings": self.store.settings, "shortcuts": self.store.shortcuts(),
-            "engine_name": name, "search_url": url,
+            "engine_name": name, "search_url": url, "private": crate::private::on(),
         });
         let mut s = self.shared.lock().unwrap();
         s.newtab_json = data.to_string();
@@ -293,9 +295,10 @@ impl App {
 
     pub fn update_title(&self) {
         let t = self.index(self.active).map(|i| &self.tabs[i]);
+        let brand = if crate::private::on() { "Halo (private)" } else { "Halo" };
         let title = match t {
-            Some(t) if !t.title.is_empty() && !t.url.starts_with(NEWTAB) => format!("{} - Halo", t.title),
-            _ => "Halo".into(),
+            Some(t) if !t.title.is_empty() && !t.url.starts_with(NEWTAB) => format!("{} - {brand}", t.title),
+            _ => brand.into(),
         };
         self.window.set_title(&title);
     }
@@ -625,6 +628,16 @@ impl App {
         }
     }
 
+    /// A new private window: another copy of Halo that keeps nothing.
+    pub fn new_private_window(&self) {
+        match std::env::current_exe() {
+            Ok(exe) => {
+                let _ = std::process::Command::new(exe).arg("--private").spawn();
+            }
+            Err(_) => self.toast("Could not open a private window"),
+        }
+    }
+
     pub fn key(&mut self, cmd: &str) {
         match cmd {
             "newtab" => {
@@ -641,6 +654,7 @@ impl App {
                     self.push();
                 }
             }
+            "newprivate" => self.new_private_window(),
             "focus" => self.focus_address(),
             "find" | "history" | "bookmarks" | "focusmode" | "shield" | "page" => self.ui_cmd(cmd),
             "reader" => self.reader(),
@@ -849,7 +863,8 @@ impl App {
     }
 
     pub fn save(&mut self) {
-        if self.shot {
+        // Test runs and private windows never write the saved data.
+        if self.shot || crate::private::on() {
             return;
         }
         let real: Vec<&Tab> =
@@ -875,8 +890,15 @@ impl App {
         self.save();
         if self.restart {
             if let Ok(exe) = std::env::current_exe() {
-                let _ = std::process::Command::new(exe).spawn();
+                let mut c = std::process::Command::new(exe);
+                if crate::private::on() {
+                    c.arg("--private");
+                }
+                let _ = c.spawn();
             }
+        }
+        if crate::private::on() {
+            crate::private::cleanup();
         }
     }
 }

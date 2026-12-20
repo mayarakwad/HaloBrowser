@@ -82,6 +82,7 @@ addEventListener('keydown', e => {
   else if ((c && k === 'l') || (e.altKey && k === 'd') || k === 'f6') cmd = 'focus';
   else if (c && !e.shiftKey && k === 'k') cmd = 'palette';
   else if (c && e.shiftKey && k === 'b') cmd = 'sidebar';
+  else if (c && e.shiftKey && !e.altKey && k === 'n') cmd = 'newprivate';
   else if (c && k === 'tab') cmd = e.shiftKey ? 'prev' : 'next';
   else if (c && !e.shiftKey && !e.altKey && k === 'd') cmd = 'bookmark';
   else if (c && !e.shiftKey && !e.altKey && k === 'j') cmd = 'downloads';
@@ -102,7 +103,7 @@ function icon() {
 addEventListener('DOMContentLoaded', icon); addEventListener('load', icon);
 const media = () => post({ t: 'media', on: Array.from(document.querySelectorAll('video,audio')).some(m => !m.paused && !m.muted && m.volume > 0) });
 ['play', 'pause', 'ended', 'volumechange', 'emptied'].forEach(ev => document.addEventListener(ev, media, true));
-const url = () => post({ t: 'url', href: location.href });
+const url = () => { post({ t: 'url', href: location.href }); setTimeout(() => { try { tint(); } catch (e) {} }, 400); };
 // Does this page look like an article? (the Reader button appears in the address bar)
 let wasReadable = null;
 function readable() {
@@ -117,6 +118,28 @@ function readable() {
   } catch (e) {}
 }
 addEventListener('load', () => { readable(); setTimeout(readable, 2500); });
+// The page's own colour, so the window frame can blend a little of it in.
+let lastTint = null;
+function tint() {
+  try {
+    if (location.hostname === 'halo.localhost') return;
+    let c = '';
+    const metas = Array.from(document.querySelectorAll('meta[name="theme-color"]'));
+    const m = metas.find(x => x.media && matchMedia(x.media).matches) || metas.find(x => !x.media) || metas[0];
+    if (m && m.content) c = m.content;
+    if (!c) {
+      for (const el of [document.body, document.documentElement]) {
+        if (!el) continue;
+        const bg = getComputedStyle(el).backgroundColor;
+        if (bg && bg !== 'transparent' && !/,\s*0\)$/.test(bg)) { c = bg; break; }
+      }
+    }
+    let hex = '';
+    if (c) { const cv = document.createElement('canvas').getContext('2d'); cv.fillStyle = '#000'; cv.fillStyle = c; if (/^#[0-9a-f]{6}$/i.test(cv.fillStyle)) hex = cv.fillStyle; }
+    if (hex !== lastTint) { lastTint = hex; post({ t: 'tint', c: hex }); }
+  } catch (e) {}
+}
+addEventListener('DOMContentLoaded', tint); addEventListener('load', () => { tint(); setTimeout(tint, 1500); });
 for (const f of ['pushState', 'replaceState']) { const o = history[f]; history[f] = function () { const r = o.apply(this, arguments); url(); return r; }; }
 addEventListener('popstate', url); addEventListener('hashchange', url);
 })();"#;
@@ -180,6 +203,9 @@ pub struct Tab {
     pub muted: bool,
     /// The page looks like an article (Reader mode makes sense).
     pub readable: bool,
+    /// The page's own colour (its theme colour or background), as `#rrggbb`; empty when unknown.
+    /// The window frame blends a little of it in.
+    pub tint: String,
     /// Stopped by Halo Shield on this page: ads, trackers, fingerprinting, miners.
     pub blocked: [u32; 4],
     pub view: Option<WebView>,
@@ -202,6 +228,7 @@ impl Tab {
             zoom,
             muted: false,
             readable: false,
+            tint: String::new(),
             blocked: [0; 4],
             view: None,
             last_active: Instant::now(),
@@ -491,6 +518,8 @@ pub fn engine_options<'a>(b: WebViewBuilder<'a>, boot: &Settings) -> WebViewBuil
         Some(p) => b.with_proxy_config(p),
         None => b,
     };
+    // A private window runs every view in the engine's InPrivate mode.
+    let b = b.with_incognito(crate::private::on());
     #[cfg(windows)]
     let b = {
         use wry::WebViewBuilderExtWindows;
