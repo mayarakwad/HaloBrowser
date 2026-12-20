@@ -21,7 +21,8 @@ Pages are drawn by **Blink** and run on the **V8** JavaScript engine (through th
 - **Themes and backgrounds** — 12 built-in themes plus *System*, your own picture as the background, accent colours and dimming. The new tab page uses the same look.
 - **Google search by default** — or DuckDuckGo, Bing, Brave Search, Ecosia, Startpage, Qwant, Kagi, or your own engine.
 - **Speed** — reopened tabs load only when you open them, unused tabs go to sleep to free memory (tabs playing sound stay awake), and GPU rasterization and zero-copy are switched on.
-- **Extensions** — add them from the Chrome Web Store with “Add to Halo” in the address bar, or from a link, a .crx/.zip file, or an unpacked folder. One-click ad blocking with uBlock Origin Lite.
+- **Extensions** — add them from the Chrome Web Store (its “Add to Chrome” button becomes “Add to Halo”), from a link, a .crx/.zip file, or an unpacked folder. Halo asks first, in its own window, and lists in plain words what the extension will be able to do. One-click ad blocking with uBlock Origin Lite.
+- **No other browser's windows** — the extension question, the camera / microphone / location question (a bar under the toolbar) and the right-click menu are Halo's own or trimmed of Microsoft's extras (Share, Copilot, Bing search…).
 - **Downloads** — a downloads list (Ctrl+J) with open, show in folder, retry, and a choice of save location.
 - **Settings** (Ctrl+,) — appearance, start-up and home page, search and address bar, tabs, privacy and security (HTTPS-only, pop-up blocking, clear on quit), site permissions (camera, microphone, location, notifications…), downloads, extensions, system (graphics acceleration, proxy, user agent) and about.
 - **Accounts** — sign in with Google or create a Halo account, in the setup wizard or Settings → Account (see [google/README.md](google/README.md) to turn on Google sign-in; the settings are in Google Cloud's **Google Auth Platform**).
@@ -105,6 +106,7 @@ Settings, bookmarks, history, the session and downloads list are kept in `%LOCAL
 | `src/private.rs` | Private windows: the temporary profile, its lock file and the sweep of old ones (unit tested) |
 | `src/pages.rs` | What `chrome://` addresses become and how failures map to Halo's error pages (unit tested) |
 | `src/shield.rs` | The Halo Shield host list and matching (unit tested) |
+| `src/perms.rs` | An extension's permissions in plain words, for the “Add this extension?” window (unit tested) |
 | `src/ext.rs` | Chrome Web Store download, unpacking, the engine's extension list |
 | `src/store.rs` | Settings and saved data |
 | `src/capture.rs` | Window screenshot (used by `--screenshot <file.png>`) |

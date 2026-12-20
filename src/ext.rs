@@ -169,6 +169,33 @@ pub fn read_manifest(folder: &Path) -> Manifest {
     }
 }
 
+/// What the extension in this folder will be able to do, from its manifest.
+pub fn permissions_of(folder: &Path) -> crate::perms::Described {
+    let Ok(txt) = std::fs::read_to_string(folder.join("manifest.json")) else { return Default::default() };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(txt.trim_start_matches('\u{feff}')) else {
+        return Default::default();
+    };
+    let strings = |x: &serde_json::Value| -> Vec<String> {
+        x.as_array().map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect()).unwrap_or_default()
+    };
+    let mut perms = Vec::new();
+    // older extensions list websites among the permissions
+    let mut sites = strings(&v["host_permissions"]);
+    for p in strings(&v["permissions"]) {
+        if crate::perms::is_site_pattern(&p) {
+            sites.push(p);
+        } else {
+            perms.push(p);
+        }
+    }
+    if let Some(cs) = v["content_scripts"].as_array() {
+        for c in cs {
+            sites.extend(strings(&c["matches"]));
+        }
+    }
+    crate::perms::describe(&perms, &sites)
+}
+
 pub fn safe_folder_name(s: &str) -> String {
     let n: String = s.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).take(40).collect();
     if n.is_empty() { "extension".into() } else { n }

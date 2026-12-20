@@ -142,6 +142,56 @@ function tint() {
 addEventListener('DOMContentLoaded', tint); addEventListener('load', () => { tint(); setTimeout(tint, 1500); });
 for (const f of ['pushState', 'replaceState']) { const o = history[f]; history[f] = function () { const r = o.apply(this, arguments); url(); return r; }; }
 addEventListener('popstate', url); addEventListener('hashchange', url);
+// Chrome Web Store: its own "Add to Chrome" button would open the engine's "Add to Microsoft Edge?"
+// window. Halo takes the install over and asks in its own window instead.
+if (/^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com)$/.test(location.origin)) {
+  const ask = id => { if (/^[a-p]{32}$/.test(id || '')) post({ t: 'ext', id }); };
+  const idHere = () => { const m = /\/([a-p]{32})(?:[\/?#]|$)/.exec(location.pathname); return m ? m[1] : ''; };
+  // the store's install calls: tell Halo, and answer as if the person had pressed Cancel
+  const fake = a => {
+    const d = a[0], cb = a.filter(x => typeof x === 'function').pop();
+    ask(typeof d === 'string' ? d : (d && d.id) || idHere());
+    if (cb) setTimeout(() => { try { cb('user_cancelled'); } catch (e) {} }, 0);
+    return Promise.resolve('user_cancelled');
+  };
+  let patched = false;
+  const patch = () => {
+    try {
+      const w = window.chrome && window.chrome.webstorePrivate;
+      if (!w) return;
+      for (const n of ['beginInstallWithManifest3', 'beginInstallWithManifest2', 'beginInstall', 'install']) {
+        if (typeof w[n] !== 'function' || w[n].__halo) continue;
+        const f = (...a) => fake(a); f.__halo = 1;
+        try { w[n] = f; } catch (e) {}
+        if (w[n] !== f) { try { Object.defineProperty(w, n, { value: f, configurable: true, writable: true }); } catch (e) {} }
+      }
+      patched = true;
+    } catch (e) {}
+  };
+  patch();
+  let tries = 0; const iv = setInterval(() => { patch(); if (patched || ++tries > 100) clearInterval(iv); }, 100);
+  // and if the page's own button still gets through, catch the click itself
+  document.addEventListener('click', e => {
+    try {
+      const b = e.target && e.target.closest && e.target.closest('button,[role=button],a');
+      if (!b || !/^\s*add to (chrome|edge|halo)\s*$/i.test(b.innerText || b.textContent || '')) return;
+      const id = idHere(); if (!id) return;
+      e.preventDefault(); e.stopImmediatePropagation(); ask(id);
+    } catch (e2) {}
+  }, true);
+  // the store says "Add to Chrome": here it says "Add to Halo"
+  const relabel = () => {
+    try {
+      const w = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        const t = n.nodeValue;
+        if (t && /^\s*Add to (Chrome|Edge)\s*$/.test(t) && n.parentElement && n.parentElement.closest('button,[role=button],a')) n.nodeValue = t.replace(/Chrome|Edge/, 'Halo');
+      }
+    } catch (e) {}
+  };
+  let tm = 0;
+  new MutationObserver(() => { clearTimeout(tm); tm = setTimeout(relabel, 120); }).observe(document, { childList: true, subtree: true, characterData: true });
+}
 })();"#;
 
 pub enum Ev {
@@ -178,6 +228,31 @@ pub enum Ev {
     Found(i32, i32),
     /// tab, its address, the HTTP status it came with, and whether the page that came with it is empty
     BlankPage(u32, String, i32, bool),
+    /// tab, request number, website, what it wants ("use your camera"): a page asks for a permission
+    PermAsk(u32, u64, String, String),
+}
+
+/// An extension that is unpacked and waits for the person's yes (Halo's own "Add this extension?" window).
+pub struct PendingExt {
+    pub store_id: String,
+    pub folder: PathBuf,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    pub icon: Option<PathBuf>,
+    pub perms: crate::perms::Described,
+    /// Throw the folder away on "Cancel" (not for a folder the person picked themselves).
+    pub discard: bool,
+    /// The extension is already added: this would replace it with the version just fetched.
+    pub update: bool,
+}
+
+/// A page asking for a permission, shown as a bar under the toolbar until it is answered.
+pub struct PermAsk {
+    pub tab: u32,
+    pub id: u64,
+    pub site: String,
+    pub what: String,
 }
 
 /// What the page handlers (which may run on other threads) need to read.
@@ -263,6 +338,9 @@ pub struct App {
     pub restart: bool,
     pub last_load_done: u64,
     pub installing: Vec<String>,
+    /// Extensions waiting for the person to say yes, and permission questions waiting for an answer.
+    pub pending_ext: Vec<PendingExt>,
+    pub perm_asks: Vec<PermAsk>,
     pub ext_error: String,
     pub next_download: u64,
     /// Google sign-in in progress (and how to cancel it), and the last sign-in problem.

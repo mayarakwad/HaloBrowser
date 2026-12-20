@@ -348,6 +348,32 @@ body.private #app.collapsed .privpill { padding: 0 6px; }
 body.private .mark { background: conic-gradient(from 210deg, #7c5cff, #b79cff, #e4d6ff, #7c5cff) border-box; }
 body.private #app::before { background: radial-gradient(640px 260px at 6% -50px, rgba(124,92,255,var(--glow,.2)), transparent 70%), radial-gradient(560px 260px at 96% -60px, rgba(183,156,255,var(--glow,.2)), transparent 70%), radial-gradient(760px 220px at 52% 112%, rgba(124,92,255,calc(var(--glow,.2) * .7)), transparent 70%); }
 #r-private { margin-bottom: 4px; }
+/* ---------- 1.3.1: Halo's own questions (no pop-ups from another browser) ---------- */
+#permbar { display: none; align-items: center; gap: 10px; min-height: 44px; margin: 0 0 8px; padding: 6px 8px 6px 16px; border-radius: var(--r); background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 12px 30px -16px color-mix(in srgb, var(--accent) 55%, transparent); position: relative; }
+#permbar.show { display: flex; animation: panelIn .25s var(--ease) both; }
+#permbar::before { content: ''; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--spec); }
+#permbar .q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#permbar .q b { font-weight: 600; }
+#permbar .q small { margin-left: 10px; color: var(--fg-dim); font-family: var(--mono, Consolas, monospace); font-size: 11px; }
+#p-extconfirm { z-index: 40; background: color-mix(in srgb, var(--card) 94%, transparent); }
+#p-extconfirm.show { display: flex; align-items: center; justify-content: center; }
+body.glass #p-extconfirm { backdrop-filter: blur(30px); }
+.ecard { width: min(480px, 100%); max-height: 100%; overflow: auto; padding: 24px 24px 20px; border-radius: 18px; border: 1.5px solid transparent; background: linear-gradient(var(--card), var(--card)) padding-box, var(--spec) border-box; box-shadow: 0 30px 80px -30px rgba(0,0,0,.5), 0 0 70px -34px color-mix(in srgb, var(--accent) 70%, transparent); animation: panelIn .25s var(--ease) both; user-select: text; }
+.ecard .head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.ecard .eico { width: 48px; height: 48px; border-radius: 12px; background: var(--hover); display: grid; place-items: center; overflow: hidden; flex: none; }
+.ecard .eico img { width: 100%; height: 100%; object-fit: cover; }
+.ecard .eico svg { width: 22px; height: 22px; }
+.ecard h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.02em; line-height: 1.25; overflow-wrap: anywhere; }
+.ecard .src { margin-top: 3px; color: var(--fg-dim); font-family: var(--mono, Consolas, monospace); font-size: 10.5px; letter-spacing: .12em; }
+.ecard .desc { margin: 0 0 4px; color: var(--fg-dim); max-height: 3.9em; overflow: hidden; }
+.ecard h3 { margin: 16px 0 10px; }
+.ecard ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ecard li { display: flex; align-items: flex-start; gap: 10px; }
+.ecard li::before { content: ''; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--spec); flex: none; }
+.ecard li.warn { font-weight: 600; }
+.ecard .none, .ecard .note { color: var(--fg-dim); }
+.ecard .note { margin-top: 16px; font-size: 12px; }
+.ecard .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 </style>
 </head>
 <body>
@@ -398,11 +424,13 @@ body.private #app::before { background: radial-gradient(640px 260px at 6% -50px,
       <button class="ib" id="b-settings" title="Settings (Ctrl+,)"></button>
     </div>
     <div id="bmbar"></div>
+    <div id="permbar"></div>
     <div id="body">
       <div id="content">
         <div id="progress"></div>
         <section class="panel" id="p-themes"></section>
         <section class="panel" id="palette"><input id="pin" placeholder="Search, jump to a tab, or run a command" spellcheck="false"><div id="plist"></div></section>
+        <section class="panel" id="p-extconfirm"></section>
       </div>
       <aside id="dock"><div id="dock-in"></div></aside>
       <nav id="rail">
@@ -654,6 +682,8 @@ function render() {
   body.classList.toggle('square', st.corners === 'square');
   renderBookmarkBar();
   renderRail();
+  renderExtConfirm();
+  renderPermBar();
   // "Add to Halo" on a Chrome Web Store extension page
   const sid = storeId(t.url), ae = $('#b-addext');
   const have = sid && (S.extensions || []).some(e => e.store_id === sid);
@@ -963,6 +993,49 @@ window.halo = {
   }
 };
 
+// ---------- Halo's own questions: "Add this extension?" and a page asking for a permission ----------
+function renderExtConfirm() {
+  const c = S.ext_confirm, el = $('#p-extconfirm');
+  if (!c) { if (el.classList.contains('show')) { el.classList.remove('show'); el._k = ''; syncOverlay(); } return; }
+  const k = JSON.stringify(c);
+  if (el._k !== k) {
+    el._k = k;
+    const li = (c.lines || []).map((l, i) => '<li' + (c.broad && i === 0 ? ' class="warn"' : '') + '>' + esc(l) + '</li>').join('');
+    el.innerHTML = '<div class="ecard" role="dialog" aria-modal="true" aria-labelledby="ec-t">' +
+      '<div class="head"><span class="eico">' + (c.icon ? '<img src="http://halo.localhost/exticon?id=pending&v=' + Date.now() + '">' : I.puzzle) + '</span>' +
+      '<div><h2 id="ec-t">' + (c.update ? 'Update' : 'Add') + ' \u201c' + esc(c.name) + '\u201d ' + (c.update ? 'in' : 'to') + ' Halo?</h2>' +
+      '<div class="src">' + (c.version ? 'VERSION ' + esc(c.version) + ' \u00b7 ' : '') + (c.store ? 'CHROME WEB STORE' : 'FROM YOUR COMPUTER') + '</div></div></div>' +
+      (c.description ? '<p class="desc">' + esc(c.description) + '</p>' : '') +
+      '<h3>It will be able to</h3>' +
+      (li ? '<ul>' + li + '</ul>' : '<div class="none">Nothing sensitive: it doesn\u2019t ask to read your pages or data.</div>') +
+      '<div class="note">Only add extensions you trust. You can remove it any time from the Halo Bar.' + (c.more ? ' \u00b7 ' + c.more + ' more waiting' : '') + '</div>' +
+      '<div class="btns"><button class="dbtn" data-ec="0">Cancel</button><button class="dbtn primary" data-ec="1">' + (c.update ? 'Update' : 'Add extension') + '</button></div></div>';
+  }
+  if (!el.classList.contains('show')) { el.classList.add('show'); syncOverlay(); }
+}
+$('#p-extconfirm').addEventListener('click', e => { const b = e.target.closest('[data-ec]'); if (b) post({ cmd: 'extConfirm', yes: b.dataset.ec === '1' }); });
+
+// A page asks for the camera, location… : a bar under the toolbar, the page stays visible.
+function renderPermBar() {
+  const bar = $('#permbar');
+  const mine = (S.perm_asks || []).filter(a => a.tab === S.active), a = mine[0];
+  if (!a) { if (bar.classList.contains('show')) { bar.classList.remove('show'); bar.innerHTML = ''; bar._k = ''; } return; }
+  const k = a.id + ':' + mine.length;
+  if (bar._k !== k) {
+    bar._k = k; bar.dataset.id = a.id;
+    bar.innerHTML = '<span class="mark" style="width:16px;height:16px;border-width:3px"></span>' +
+      '<div class="q"><b>' + esc(a.site || 'This page') + '</b> wants to ' + esc(a.what) + (mine.length > 1 ? '<small>+' + (mine.length - 1) + ' more</small>' : '') + '</div>' +
+      '<button class="dbtn primary" data-pa="allow">Allow</button><button class="dbtn" data-pa="block">Block</button>' +
+      '<button class="ib" data-pa="later" title="Not now">' + I.x + '</button>';
+  }
+  if (!bar.classList.contains('show')) bar.classList.add('show');
+}
+$('#permbar').addEventListener('click', e => {
+  const b = e.target.closest('[data-pa]'); if (!b) return;
+  const id = +$('#permbar').dataset.id, w = b.dataset.pa;
+  post({ cmd: 'permAnswer', id, allow: w === 'allow', remember: w !== 'later' });
+});
+
 // ---------- content area bounds ----------
 let lastRect = '';
 function reportRect() {
@@ -986,7 +1059,7 @@ function syncOverlay() {
   const on = !!document.querySelector('.panel.show') || $('#sugg').classList.contains('show');
   if (on !== overlayOn) { overlayOn = on; post({ cmd: 'overlay', on }); }
 }
-function closePanels() { document.querySelectorAll('.panel.show').forEach(p => p.classList.remove('show')); hideSugg(); syncOverlay(); }
+function closePanels() { document.querySelectorAll('.panel.show:not(#p-extconfirm)').forEach(p => p.classList.remove('show')); hideSugg(); syncOverlay(); }
 function openPanel(id) {
   const el = $('#' + id); const was = el.classList.contains('show');
   closePanels();
@@ -1219,6 +1292,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'f5' || (c && k === 'r')) cmd = 'reload';
   else if (e.altKey && k === 'arrowleft') cmd = 'back';
   else if (e.altKey && k === 'arrowright') cmd = 'forward';
+  else if (k === 'escape' && S.ext_confirm) { post({ cmd: 'extConfirm', yes: false }); e.preventDefault(); return; }
   else if (k === 'escape' && overlayOn) { closePanels(); post({ cmd: 'focusContent' }); return; }
   else if (k === 'escape' && dockTab && e.target.id !== 'addr' && e.target.id !== 'pin') { closeDock(); return; }
   if (cmd) { e.preventDefault(); post({ cmd: 'key', key: cmd }); }

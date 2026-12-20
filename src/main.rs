@@ -14,6 +14,7 @@ mod private;
 mod features;
 mod logo;
 mod pages;
+mod perms;
 #[cfg(windows)]
 mod setup;
 mod shield;
@@ -211,6 +212,8 @@ fn main() {
         restart: false,
         last_load_done: 0,
         installing: Vec::new(),
+        pending_ext: Vec::new(),
+        perm_asks: Vec::new(),
         ext_error: String::new(),
         next_download,
         account_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
