@@ -528,6 +528,7 @@ impl App {
             "findClear" => self.find_clear(),
             "print" | "viewsource" => self.key(&cmd),
             "shieldSite" => self.shield_site(&s("site"), v["off"].as_bool().unwrap_or(true)),
+            "newPrivate" => self.new_private_window(),
             "historyList" => self.history_list(&s("q")),
             "removeHistory" => {
                 let url = s("url");
@@ -676,6 +677,12 @@ impl App {
                 self.tabs[i].readable = v["on"].as_bool().unwrap_or(false);
                 self.push();
             }
+            "tint" => {
+                let c = v["c"].as_str().unwrap_or("");
+                let ok = c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit());
+                self.tabs[i].tint = if ok { c.to_lowercase() } else { String::new() };
+                self.push();
+            }
             "url" => {
                 if let Some(h) = v["href"].as_str() {
                     self.tabs[i].url = h.to_string();
@@ -715,6 +722,7 @@ impl App {
                         // a new page starts: its Shield count and Reader button start again
                         t.blocked = [0; 4];
                         t.readable = false;
+                        t.tint.clear();
                     }
                     if t.url != u {
                         t.icon.clear();
@@ -745,7 +753,7 @@ impl App {
                     t.url = u.clone();
                     t.loading = false;
                     let title = t.title.clone();
-                    if !is_internal(&u) && (u.starts_with("http://") || u.starts_with("https://")) {
+                    if !is_internal(&u) && (u.starts_with("http://") || u.starts_with("https://")) && !crate::private::on() {
                         self.store.visit(&u, &title, now_secs());
                         self.refresh_shared();
                     }

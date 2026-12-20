@@ -72,6 +72,8 @@ pub struct Settings {
     pub halo_bar: bool,
     /// Halo Shield: stop known ad, tracking, fingerprinting and mining hosts.
     pub shield: bool,
+    /// The window frame takes a little of the colour of the page you are on.
+    pub blend: bool,
 }
 
 impl Default for Settings {
@@ -130,6 +132,7 @@ impl Default for Settings {
             ui_style: "minimal".into(),
             halo_bar: true,
             shield: true,
+            blend: true,
         }
     }
 }

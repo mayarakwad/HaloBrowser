@@ -11,6 +11,8 @@ Pages are drawn by **Blink** and run on the **V8** JavaScript engine (through th
 ## Features
 
 - **Minimal interface** — a flat, quiet frame in the spirit of Helium: top tabs (or a side tab list), a pill address bar, no chrome you don't need. It follows Windows' light or dark mode by default. The earlier translucent look is still there as *Settings → Appearance → Interface → Glass*.
+- **Private window** — Ctrl+Shift+N (or the mask button at the bottom of the Halo Bar) opens a separate Halo window in a violet look that keeps no history, cookies, form data, sign-ins or session, and deletes its temporary profile when it closes. Your bookmarks and settings are still available.
+- **One surface** — the tabs, toolbar and Halo Bar share one colour that takes a little of the page you are on (its theme colour or background), so the window feels like part of the site. Spectrum edges, a comet loading bar, a ring-coloured glow on the address bar and command bar, and monospace labels carry the look of the Halo website. *Settings → Appearance → Blend with the page* turns the tint off.
 - **Halo Bar** — a slim bar on the right with Halo's own controls: **Halo Shield**, **page tools** (Reader mode, find in page, zoom, mute, copy link, print, view source, focus mode), **bookmarks**, **history**, **downloads** and **extensions**. Pin an extension to put its button on the bar. Panels slide out next to the page, so nothing covers it.
 - **Halo Shield** — stops requests to well-known ad, tracking, fingerprinting and cryptominer hosts before they load, with live counts per page and over time, and a per-site off switch.
 - **Halo's own pages** — no more Chromium or Edge screens: "can't reach this page", offline, certificate warnings, HTTP errors and crashes all show a Halo page with plain words, a retry that happens by itself when the connection comes back, and a *Did you mean…?* for mistyped addresses. `chrome://settings`, `edge://history` and friends open Halo's own pages.
@@ -69,6 +71,7 @@ See [RELEASING.md](RELEASING.md) for a step-by-step guide. In short: publish a r
 | Keys | Action |
 |---|---|
 | Ctrl+T / Ctrl+W | New tab / close tab |
+| Ctrl+Shift+N | New private window |
 | Ctrl+Shift+T | Reopen closed tab |
 | Ctrl+L, Alt+D, F6 | Address bar |
 | Ctrl+K | Command bar |
@@ -99,6 +102,7 @@ Settings, bookmarks, history, the session and downloads list are kept in `%LOCAL
 | `src/app.rs` | Tabs, page views, sleeping tabs, zoom, session |
 | `src/features.rs` | Messages from the interface, downloads, extensions |
 | `src/engine.rs` | Hooks into the page engine: Halo error pages, certificate warnings, Halo Shield blocking, mute, zoom |
+| `src/private.rs` | Private windows: the temporary profile, its lock file and the sweep of old ones (unit tested) |
 | `src/pages.rs` | What `chrome://` addresses become and how failures map to Halo's error pages (unit tested) |
 | `src/shield.rs` | The Halo Shield host list and matching (unit tested) |
 | `src/ext.rs` | Chrome Web Store download, unpacking, the engine's extension list |
@@ -119,5 +123,6 @@ Settings, bookmarks, history, the session and downloads list are kept in `%LOCAL
 
 - `--screenshot <file.png>` — start, draw, save a picture of the window and exit (uses a separate temporary profile).
 - `--setup` / `--uninstall` — open the setup wizard or the uninstaller.
+- `--private` — open a private window (what Ctrl+Shift+N does).
 - `--theme <id>` and `--layout vertical|horizontal` — start with a given look.
 - `--install-ext <store id>` — add a Chrome Web Store extension at start (for testing).

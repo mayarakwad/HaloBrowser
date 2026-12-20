@@ -303,6 +303,51 @@ body.busy .mark { animation-duration: 2s; }
 #app { animation: appIn .35s var(--ease) both; }
 @keyframes appIn { from { opacity: 0; } to { opacity: 1; } }
 body.nomotion *, body.nomotion *::before, body.nomotion *::after { animation: none !important; transition: none !important; }
+
+/* ---------- 1.3: one surface, spectrum edges, private look ---------- */
+/* the window blends into the page (tint) and glows faintly in the ring's colours */
+body { transition: background-color .45s ease; }
+#app::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(640px 240px at 6% -50px, rgba(196,181,255,var(--glow,.12)), transparent 70%), radial-gradient(560px 260px at 96% -60px, rgba(159,216,255,var(--glow,.12)), transparent 70%), radial-gradient(760px 220px at 52% 112%, rgba(255,179,199,calc(var(--glow,.12) * .8)), transparent 70%); }
+body.glass #app::before { display: none; }
+#content { box-shadow: 0 0 0 1px var(--line), 0 14px 40px -18px rgba(0,0,0,.28); border: 0; }
+body.glass #content { box-shadow: none; border: 1px solid var(--border); }
+#dock-in { box-shadow: 0 0 0 1px var(--line), 0 14px 40px -18px rgba(0,0,0,.28); border: 0; }
+body.glass #dock-in { box-shadow: none; border: 1px solid var(--border); }
+/* the loading bar is a comet in the ring's colours */
+#progress { height: 2px; background: var(--spec); box-shadow: 0 0 12px 1px color-mix(in srgb, var(--accent) 70%, transparent); }
+.tab.active::before { background: var(--spec); }
+/* the address bar lights up with a ring-coloured edge while you type */
+#omni { border: 1.5px solid transparent; }
+#omni:focus-within { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent), 0 8px 26px -8px color-mix(in srgb, var(--accent) 55%, transparent); background: linear-gradient(var(--field-focus, var(--field)), var(--field-focus, var(--field))) padding-box, var(--spec) border-box; }
+body.flat.light { --field-focus: #fff; }
+body.flat.dark { --field-focus: color-mix(in srgb, var(--field) 82%, #000); }
+body.glass #omni { border: 1.5px solid var(--border); }
+body.glass #omni:focus-within { border-color: transparent; }
+/* the Halo Bar: the open item carries the same edge */
+#rail .ib.open { background: linear-gradient(var(--active), var(--active)) padding-box, var(--spec) border-box; border: 1px solid transparent; box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--accent) 70%, transparent); }
+body.flat.light #rail .ib.open { box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--accent) 70%, transparent); }
+#rail .ib:hover:not(.open) { box-shadow: 0 0 0 1px var(--line); }
+/* small technical labels */
+.dh3, .panel h3, .days, .badge, kbd, .srow .k { font-family: var(--mono, Consolas, monospace); }
+.dh3, .panel h3 { font-size: 10.5px; letter-spacing: .14em; }
+.dcard .big { display: inline-block; background: var(--spec-strong); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.week i:not(.zero) { background: var(--spec); opacity: .85; }
+.dbtn.primary, .btn, .pchip.sel, .addext { background: var(--accent); }
+.dbtn.primary:hover, .btn:hover { box-shadow: 0 8px 22px -8px color-mix(in srgb, var(--accent) 80%, transparent); }
+.tog.on { background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 80%, #fff), var(--accent)); }
+/* the command bar floats on glass with a ring-coloured edge */
+#palette { border: 1.5px solid transparent; background: linear-gradient(color-mix(in srgb, var(--card) 90%, transparent), color-mix(in srgb, var(--card) 90%, transparent)) padding-box, var(--spec) border-box; backdrop-filter: blur(26px); box-shadow: 0 30px 80px -20px rgba(0,0,0,.5), 0 0 60px -20px color-mix(in srgb, var(--accent) 60%, transparent); }
+#sugg { border: 1.5px solid transparent; background: linear-gradient(var(--card), var(--card)) padding-box, linear-gradient(var(--line), var(--line)) border-box; }
+/* private window */
+.privpill { display: none; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 8px; margin: 0 4px 4px 2px; border-radius: 12px; font-size: 11.5px; font-weight: 600; letter-spacing: .02em; color: #e4d6ff; background: linear-gradient(100deg, rgba(124,92,255,.5), rgba(183,156,255,.28)); box-shadow: 0 0 0 1px rgba(183,156,255,.35), 0 6px 18px -8px rgba(124,92,255,.9); flex: none; white-space: nowrap; }
+.privpill svg { width: 14px; height: 14px; stroke-width: 1.6; }
+body.private .privpill { display: inline-flex; }
+body.private #app.collapsed .privpill span { display: none; }
+body.private #app.collapsed .privpill { padding: 0 6px; }
+body.private .mark { background: conic-gradient(from 210deg, #7c5cff, #b79cff, #e4d6ff, #7c5cff) border-box; }
+body.private #app::before { background: radial-gradient(640px 260px at 6% -50px, rgba(124,92,255,var(--glow,.2)), transparent 70%), radial-gradient(560px 260px at 96% -60px, rgba(183,156,255,var(--glow,.2)), transparent 70%), radial-gradient(760px 220px at 52% 112%, rgba(124,92,255,calc(var(--glow,.2) * .7)), transparent 70%); }
+#r-private { margin-bottom: 4px; }
 </style>
 </head>
 <body>
@@ -312,6 +357,7 @@ body.nomotion *, body.nomotion *::before, body.nomotion *::after { animation: no
     <div class="side-top drag">
       <div class="mark"></div>
       <span class="brand">Halo</span>
+      <span class="privpill" id="privpill-v"></span>
       <button class="ib" id="collapse" title="Collapse sidebar (Ctrl+Shift+B)"></button>
     </div>
     <div class="side-search"><span class="ico-search"></span><input id="tabfilter" placeholder="Search tabs" spellcheck="false"></div>
@@ -326,6 +372,7 @@ body.nomotion *, body.nomotion *::before, body.nomotion *::after { animation: no
   <main id="main">
     <div id="focusbar" class="drag"><div class="mark" style="width:14px;height:14px;border-width:3px"></div><span class="ttl" id="focus-title"></span><button class="dbtn" id="focus-exit">Exit focus mode</button></div>
     <div id="hstrip" class="drag">
+      <span class="privpill" id="privpill-h"></span>
       <div id="tabs-h"></div>
       <button class="ib plus" id="newtab-h" title="New tab (Ctrl+T)"></button>
       <div class="spacer drag"></div>
@@ -368,6 +415,7 @@ body.nomotion *, body.nomotion *::before, body.nomotion *::after { animation: no
         <div class="sep" id="extsep"></div>
         <div id="pinexts" style="display:contents"></div>
         <div class="grow"></div>
+        <button class="ib" id="r-private" title="New private window (Ctrl+Shift+N)"></button>
         <button class="ib" id="b-themes" title="Appearance"></button>
       </nav>
     </div>
@@ -418,6 +466,7 @@ const I = {
   print: '<svg viewBox="0 0 24 24"><path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v6H7z"/></svg>',
   code: '<svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg>',
   focus: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+  ghost: '<svg viewBox="0 0 24 24"><path d="M3 11.5h18M6.2 11.5L7.8 5.5h8.4l1.6 6"/><circle cx="8" cy="16.5" r="2.6"/><circle cx="16" cy="16.5" r="2.6"/><path d="M10.6 16h2.8"/></svg>',
   moon: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
   pin: '<svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>',
@@ -465,6 +514,8 @@ $('#collapse').innerHTML = I.side; $('#newtab-h').innerHTML = I.plus;
 document.querySelector('.ico-plus').outerHTML = I.plus; document.querySelector('.ico-search').outerHTML = I.search;
 $('#w-min').innerHTML = I.min; $('#w-max').innerHTML = I.max; $('#w-close').innerHTML = I.close;
 $('#b-home').innerHTML = I.home;
+$('#r-private').innerHTML = I.ghost;
+for (const id of ['#privpill-h', '#privpill-v']) $(id).innerHTML = I.ghost + '<span>Private</span>';
 $('#r-shield').insertAdjacentHTML('afterbegin', I.shield); $('#r-page').innerHTML = I.tools; $('#r-bookmarks').innerHTML = I.book;
 $('#r-history').innerHTML = I.history; $('#r-ext').innerHTML = I.puzzle; $('#b-dl').insertAdjacentHTML('afterbegin', I.dl);
 
@@ -552,6 +603,29 @@ function closeTab(id) {
   setTimeout(() => { post({ cmd: 'close', id }); el.remove(); }, 170);
 }
 function activeTab() { return S.tabs.find(t => t.id === S.active) || {}; }
+// ---------- blend: the frame takes a little of the colour of the page you are on ----------
+const hex2rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const rgb2hex = c => '#' + c.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+const mixc = (a, b, p) => { const x = hex2rgb(a), y = hex2rgb(b); return rgb2hex(x.map((v, i) => v + (y[i] - v) * p)); };
+function applyTint(t) {
+  const b = document.body, st = S.settings;
+  if (S.private) b.classList.add('private');
+  const own = !t.url || t.url.startsWith('http://halo.localhost/');
+  const tint = st.blend !== false && !own && /^#[0-9a-f]{6}$/i.test(t.tint || '') ? t.tint : '';
+  if (!tint || b.classList.contains('pictured')) return;   // haloApplyTheme has just set the plain frame
+  const dark = b.classList.contains('dark');
+  const base = k => getComputedStyle(b).getPropertyValue(k).trim();
+  const chrome = base('--chrome');
+  if (!/^#[0-9a-f]{6}$/i.test(chrome)) return;
+  // loud colours are toned down so the frame stays calm
+  const rgb = hex2rgb(tint), mx = Math.max(...rgb), mn = Math.min(...rgb), sat = mx ? (mx - mn) / mx : 0;
+  const w = (dark ? .2 : .14) * (1 - .5 * sat);
+  const c = mixc(chrome, tint, w);
+  b.style.setProperty('--bg', c);
+  b.style.setProperty('--chrome', c);
+  b.style.setProperty('--field', mixc(c, dark ? '#ffffff' : '#000000', dark ? .07 : .05));
+  for (const k of ['--card', '--page']) { const v = base(k); if (/^#[0-9a-f]{6}$/i.test(v)) b.style.setProperty(k, mixc(v, tint, .05)); }
+}
 const blockedOf = t => (t.blocked || []).reduce((a, b) => a + b, 0);
 function render() {
   const st = S.settings;
@@ -569,6 +643,7 @@ function render() {
   if (wc.parentNode !== homeEl) homeEl.appendChild(wc);
   renderTabs();
   const t = activeTab();
+  applyTint(t);
   if (document.activeElement !== $('#addr')) $('#addr').value = displayUrl(t.url);
   $('#addr').placeholder = 'Search ' + engineName() + ' or type a URL';
   $('#focus-title').textContent = tabTitle(t);
@@ -855,6 +930,7 @@ function copyText(text) {
 }
 for (const [id, name] of [['#r-shield', 'shield'], ['#r-page', 'page'], ['#r-bookmarks', 'bookmarks'], ['#r-history', 'history'], ['#b-dl', 'downloads'], ['#r-ext', 'extensions']]) $(id).onclick = () => openDock(name);
 $('#lock').onclick = () => openDock('shield');
+$('#r-private').onclick = () => post({ cmd: 'newPrivate' });
 $('#c-reader').onclick = () => post({ cmd: 'reader' });
 $('#c-zoom').onclick = () => post({ cmd: 'zoom', d: 0 });
 $('#c-mute').onclick = () => post({ cmd: 'mute', id: S.active });
@@ -1054,6 +1130,7 @@ function commands() {
   const c = [
     { title: 'New tab', k: 'Ctrl+T', run: () => post({ cmd: 'newtab' }) },
     { title: 'Reopen closed tab', k: 'Ctrl+Shift+T', run: () => post({ cmd: 'reopen' }) },
+    { title: 'New private window', k: 'Ctrl+Shift+N', run: () => post({ cmd: 'newPrivate' }) },
     { title: 'Halo Shield', run: () => openDock('shield') },
     { title: (sh.on === false ? 'Turn Halo Shield on' : 'Turn Halo Shield off'), run: () => setS('shield', sh.on === false) },
     { title: 'Reader mode', k: 'Ctrl+Alt+R', run: () => post({ cmd: 'reader' }) },
@@ -1130,6 +1207,7 @@ document.addEventListener('keydown', e => {
   else if (c && k === 'f' && !e.shiftKey) { halo.cmd('find'); e.preventDefault(); return; }
   else if (c && k === 'h' && !e.shiftKey) { halo.cmd('history'); e.preventDefault(); return; }
   else if (c && e.shiftKey && k === 'o') { halo.cmd('bookmarks'); e.preventDefault(); return; }
+  else if (c && e.shiftKey && !e.altKey && k === 'n') { post({ cmd: 'newPrivate' }); e.preventDefault(); return; }
   else if (k === 'f11') { halo.cmd('focusmode'); e.preventDefault(); return; }
   else if (c && e.altKey && k === 'r') cmd = 'reader';
   else if (c && e.shiftKey && k === 'b') { setS('collapsed', !S.settings.collapsed); e.preventDefault(); return; }

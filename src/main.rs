@@ -10,6 +10,7 @@ mod common;
 mod ext;
 mod dlwatch;
 mod engine;
+mod private;
 mod features;
 mod logo;
 mod pages;
@@ -90,8 +91,22 @@ fn main() {
         i += 1;
     }
     let shot = shot_path.is_some();
+    // --private: a private window. It reads your bookmarks and settings but keeps nothing.
+    let private = !shot && args.iter().any(|a| a == "--private");
     let dir = data_dir(shot);
     let mut store = if shot { Store::default() } else { Store::load(&dir) };
+    let engine_dir = if private { private::start() } else { dir.clone() };
+    if private {
+        store.settings.theme = "private".into();
+        store.settings.custom_bg = false;
+        store.settings.accent = String::new();
+        store.settings.ui_style = "minimal".into();
+        store.settings.show_shortcuts = false;
+        store.settings.extensions_enabled = false;
+        store.history.clear();
+        store.session.clear();
+        store.downloads.clear();
+    }
     for (k, v) in &look {
         match k.as_str() {
             "theme" => store.settings.theme = v.clone(),
@@ -136,7 +151,7 @@ fn main() {
         ext_icons: HashMap::new(),
         shield_total: store.shield_total,
     }));
-    let mut ctx = WebContext::new(Some(dir.join("WebData")));
+    let mut ctx = WebContext::new(Some(engine_dir.join("WebData")));
 
     let size = window.inner_size();
     let ui_proxy = proxy.clone();

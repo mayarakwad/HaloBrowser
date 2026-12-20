@@ -13,21 +13,30 @@ body.animated { background-size: 400% 400%; animation: drift 24s ease-in-out inf
 #dim { position: fixed; inset: 0; background: #000; opacity: var(--dim); pointer-events: none; }
 main { position: relative; width: min(640px, 90vw); margin-top: 20vh; display: flex; flex-direction: column; align-items: center; }
 
-/* the Halo ring from the website's logo */
-.mark { width: 46px; height: 46px; border-radius: 50%; border: 8px solid transparent; background: conic-gradient(from 210deg, #ffd9a0, #ffb3c7, #c4b5ff, #9fd8ff, #a8f0d4, #ffd9a0) border-box; -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; margin-bottom: 22px; animation: turn 60s linear infinite; }
+/* the Halo ring from the website's logo, with a faint orbit and a glow behind it */
+main::before { content: ''; position: absolute; left: 50%; top: -150px; width: 760px; height: 420px; transform: translateX(-50%); pointer-events: none; z-index: -1;
+  background: radial-gradient(closest-side, rgba(196,181,255,calc(var(--glow, .12) * 1.5)), rgba(159,216,255,calc(var(--glow, .12) * .6)) 55%, transparent 100%); filter: blur(8px); }
+.orbit { position: relative; width: 88px; height: 88px; display: grid; place-items: center; margin-bottom: 14px; }
+.orbit::before { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1px solid var(--line); }
+.orbit i { position: absolute; left: calc(50% - 3px); top: -3px; width: 6px; height: 6px; border-radius: 50%; background: #c4b5ff; box-shadow: 0 0 12px 2px rgba(196,181,255,.9); transform-origin: 3px 47px; animation: turn 16s linear infinite; }
+.mark { width: 46px; height: 46px; border-radius: 50%; border: 8px solid transparent; background: conic-gradient(from 210deg, #ffd9a0, #ffb3c7, #c4b5ff, #9fd8ff, #a8f0d4, #ffd9a0) border-box; -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: turn 60s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
+body.priv .mark { background: conic-gradient(from 210deg, #7c5cff, #b79cff, #e4d6ff, #7c5cff) border-box; }
+body.priv .orbit i { background: #b79cff; box-shadow: 0 0 12px 2px rgba(124,92,255,.95); }
+body.priv main::before { background: radial-gradient(closest-side, rgba(124,92,255,.32), rgba(183,156,255,.1) 55%, transparent 100%); }
 /* the greeting: sans for the first word, the time of day in serif italic with the ring's colours (as in the website's headings) */
 #greet { margin: 0; font-size: 38px; font-weight: 600; letter-spacing: -.03em; line-height: 1.15; text-align: center; }
-#greet em { font: italic 400 1.1em Georgia, "Iowan Old Style", "Times New Roman", serif; letter-spacing: 0; background: linear-gradient(100deg, #f4a259, #ee6c9b 38%, #8b7cf6 68%, #3ea6e8); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .02em; }
-#clock { margin: 8px 0 30px; font-size: 14px; color: var(--fg-dim); letter-spacing: .01em; }
+#greet em { font: italic 400 1.1em Georgia, "Iowan Old Style", "Times New Roman", serif; letter-spacing: 0; background: var(--spec-strong, linear-gradient(100deg, #f4a259, #ee6c9b 38%, #8b7cf6 68%, #3ea6e8)); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .02em; }
+#clock { margin: 8px 0 30px; font-size: 13px; color: var(--fg-dim); letter-spacing: .08em; font-family: var(--mono, Consolas, monospace); text-transform: uppercase; }
 #clock .sep { animation: blink 2s steps(1) infinite; }
 @keyframes blink { 50% { opacity: .35; } }
 
 form { width: 100%; height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 8px 0 18px; border-radius: 26px; background: var(--field); border: 1px solid var(--line); transition: box-shadow .2s, background .2s; }
 body.light.flat form { background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
-form:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+form:focus-within { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent), 0 12px 36px -10px color-mix(in srgb, var(--accent) 55%, transparent); border-color: transparent; background: linear-gradient(var(--field-bg, var(--field)), var(--field-bg, var(--field))) padding-box, var(--spec) border-box; }
+body.light.flat { --field-bg: #fff; }
 body.pictured form { background: var(--glass-strong); border-color: var(--border); backdrop-filter: blur(24px); box-shadow: 0 12px 40px rgba(0,0,0,.25); }
-body.pictured form:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 12px 40px rgba(0,0,0,.3); }
+body.pictured form:focus-within { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent), 0 12px 40px rgba(0,0,0,.3); background: linear-gradient(var(--glass-strong), var(--glass-strong)) padding-box, var(--spec) border-box; }
 form svg { width: 19px; height: 19px; fill: none; stroke: var(--fg-dim); stroke-width: 2; stroke-linecap: round; flex: none; }
 #q { flex: 1; height: 100%; background: none; border: 0; outline: 0; color: var(--fg); font: 16px inherit; font-family: inherit; }
 #q::placeholder { color: var(--fg-dim); }
@@ -37,9 +46,17 @@ form kbd { cursor: pointer; }
 form.typing #go { display: block; }
 form.typing kbd { display: none; }
 
+#privnote { display: none; margin-top: 30px; width: 100%; padding: 18px 20px; border-radius: 16px; background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent); }
+body.priv #privnote { display: block; }
+body.priv #tiles, body.priv #tip, body.priv #shield { display: none !important; }
+#privnote h2 { margin: 0 0 8px; font: 600 10.5px var(--mono, Consolas, monospace); letter-spacing: .14em; text-transform: uppercase; color: var(--fg-dim); }
+#privnote ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; font-size: 13.5px; }
+#privnote li { display: flex; gap: 10px; align-items: baseline; }
+#privnote li::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; transform: translateY(-1px); }
+#privnote li.no { color: var(--fg-dim); }
 #tiles { margin-top: 34px; display: grid; grid-template-columns: repeat(4, 112px); gap: 10px; justify-content: center; }
 .tile { display: flex; flex-direction: column; align-items: center; gap: 9px; padding: 14px 6px 11px; border-radius: 14px; text-decoration: none; color: var(--fg); transition: background .12s, transform .2s; }
-.tile:hover { background: var(--hover); transform: translateY(-2px); }
+.tile:hover { background: var(--hover); transform: translateY(-2px); box-shadow: 0 0 0 1px var(--line); }
 body.pictured .tile { background: var(--glass); border: 1px solid var(--border); backdrop-filter: blur(18px); }
 body.pictured .tile:hover { background: var(--glass-strong); }
 .tile .ic { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; font-weight: 700; font-size: 18px; color: #1b1b20; overflow: hidden; }
@@ -85,7 +102,7 @@ body.nomotion #orbs { display: none; }
 <body>
 <div id="bgfade"></div><div id="orbs"><i></i><i></i><i></i></div><div id="dim"></div>
 <main>
-  <div class="mark" aria-hidden="true"></div>
+  <div class="orbit" aria-hidden="true"><i></i><div class="mark"></div></div>
   <h1 id="greet"></h1>
   <div id="clock"></div>
   <form id="f" autocomplete="off">
@@ -95,6 +112,14 @@ body.nomotion #orbs { display: none; }
     <button id="go" type="submit">Search</button>
   </form>
   <div id="tiles"></div>
+  <div id="privnote">
+    <h2>What a private window does</h2>
+    <ul>
+      <li>Halo doesn't keep your history, cookies, form entries or sign-ins from this window.</li>
+      <li>Everything is deleted when you close it. Downloads and bookmarks you make stay.</li>
+      <li class="no">Websites, your network and your employer or school can still see what you do.</li>
+    </ul>
+  </div>
 </main>
 <div id="tip"></div>
 <button id="shield"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/></svg><span id="shieldtxt"></span></button>
@@ -121,10 +146,10 @@ let lastKey = '', firstApply = true, tipI = Math.floor(Math.random() * TIPS.leng
 function tick() {
   const d = new Date(), h = d.getHours();
   const word = h < 5 ? 'night' : h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening';
-  $('greet').innerHTML = 'Good <em>' + word + '</em>.';
+  $('greet').innerHTML = D.private ? 'A <em>private</em> window.' : 'Good <em>' + word + '</em>.';
   const t = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' }).formatToParts(d)
     .map(p => p.type === 'literal' && p.value.trim() === ':' ? '<span class="sep">:</span>' : esc(p.value)).join('');
-  $('clock').innerHTML = t + ' \u00b7 ' + esc(new Intl.DateTimeFormat([], { weekday: 'long', day: 'numeric', month: 'long' }).format(d));
+  $('clock').innerHTML = D.private ? 'Nothing here is remembered' : t + ' \u00b7 ' + esc(new Intl.DateTimeFormat([], { weekday: 'long', day: 'numeric', month: 'long' }).format(d));
 }
 function paintTip() {
   const t = TIPS[tipI % TIPS.length];
@@ -135,6 +160,8 @@ function apply() {
   const key = [s.theme, s.custom_bg, s.bg_version, s.ui_style].join('|');
   const old = getComputedStyle(document.body).getPropertyValue('--bg');
   haloApplyTheme(document.body, s, 'newtab');
+  document.body.classList.toggle('priv', !!D.private);
+  tick();
   document.body.classList.toggle('nomotion', s.animations === false);
   if (lastKey && key !== lastKey && s.animations !== false && old) {
     const f = $('bgfade');
@@ -144,8 +171,8 @@ function apply() {
   lastKey = key;
   const eng = ENGINES[s.engine] || ENGINES.google;
   $('q').placeholder = 'Search ' + (D.engine_name || eng[0]) + ' or type a URL';
-  for (const id of ['greet', 'clock']) $(id).style.display = s.show_clock ? '' : 'none';
-  document.querySelector('.mark').style.marginBottom = s.show_clock ? '22px' : '30px';
+  for (const id of ['greet', 'clock']) $(id).style.display = s.show_clock || D.private ? '' : 'none';
+  document.querySelector('.orbit').style.marginBottom = s.show_clock ? '14px' : '26px';
   document.querySelector('main').style.marginTop = s.show_clock ? '' : '26vh';
   const tiles = $('tiles');
   tiles.style.display = s.show_shortcuts ? '' : 'none';

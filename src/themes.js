@@ -31,7 +31,12 @@ window.HALO_THEMES = [
   { id: 'paper', name: 'Paper', dark: false, flat: true, accent: '#2563eb', bg: 'linear-gradient(180deg,#f7f7f8,#ececef)' }
 ];
 
+// The look of a private window. Not in the list: it is chosen by the window, never by the person.
+window.HALO_PRIVATE_THEME = { id: 'private', name: 'Private', dark: true, flat: true, private: true, accent: '#b79cff',
+  bg: 'radial-gradient(900px 600px at 15% 0%, rgba(124,92,255,.35), transparent 60%), radial-gradient(800px 600px at 90% 100%, rgba(183,156,255,.22), transparent 60%), linear-gradient(160deg,#0d0a16,#1a1330 60%,#120d20)' };
+
 window.haloTheme = function (id) {
+  if (id === 'private') return window.HALO_PRIVATE_THEME;
   return window.HALO_THEMES.find(t => t.id === id) || window.HALO_THEMES[0];
 };
 
@@ -54,8 +59,13 @@ window.haloIsDark = function (s) {
 // The flat greys of the minimal style. Chosen to sit together: frame < field < card on dark, the reverse on light.
 const FLAT = {
   dark:  { chrome: '#18181c', page: '#121216', field: '#25252b', card: '#1c1c22', fg: '#ececf0', dim: '#9b9ba6', line: 'rgba(255,255,255,.08)', hover: 'rgba(255,255,255,.07)', active: '#2b2b32' },
-  light: { chrome: '#f0f0f4', page: '#fafafc', field: '#e4e4ea', card: '#ffffff', fg: '#1b1b20', dim: '#6a6a75', line: 'rgba(0,0,0,.09)', hover: 'rgba(0,0,0,.06)', active: '#ffffff' }
+  light: { chrome: '#f0f0f4', page: '#fafafc', field: '#e4e4ea', card: '#ffffff', fg: '#1b1b20', dim: '#6a6a75', line: 'rgba(0,0,0,.09)', hover: 'rgba(0,0,0,.06)', active: '#ffffff' },
+  private: { chrome: '#15111f', page: '#0e0b15', field: '#221c33', card: '#1a1526', fg: '#ece8f6', dim: '#a298bd', line: 'rgba(190,170,255,.13)', hover: 'rgba(190,170,255,.09)', active: '#2a2342' }
 };
+// The Halo ring's colours as gradients: soft for lines and glows, deeper for text.
+const SPEC = 'linear-gradient(100deg,#ffd9a0,#ffb3c7 28%,#c4b5ff 56%,#9fd8ff 80%,#a8f0d4)';
+const SPEC_STRONG = 'linear-gradient(100deg,#f4a259,#ee6c9b 38%,#8b7cf6 68%,#3ea6e8)';
+const SPEC_PRIVATE = 'linear-gradient(100deg,#7c5cff,#b79cff 50%,#e4d6ff)';
 
 // Paint a root element with the chosen theme.
 //   where: 'frame' (the browser frame), 'newtab', or anything else (Settings, error page).
@@ -68,7 +78,7 @@ window.haloApplyTheme = function (el, s, where) {
   const gt = t.id === 'system' ? window.haloTheme(dark ? 'aurora' : 'lavender') : t;
   // Is the background a picture or a gradient (and the surfaces glass), or flat grey?
   const fancy = glass || (where === 'newtab' && (!!s.custom_bg || !t.flat));
-  const F = dark ? FLAT.dark : FLAT.light;
+  const F = t.private ? FLAT.private : dark ? FLAT.dark : FLAT.light;
   const st = el.style;
 
   let bg, gdark;
@@ -79,6 +89,7 @@ window.haloApplyTheme = function (el, s, where) {
     bg = where === 'frame' ? F.chrome : F.page;
     gdark = dark;
   }
+  el.classList.toggle('private', !!t.private);
   el.classList.toggle('dark', gdark);
   el.classList.toggle('light', !gdark);
   el.classList.toggle('flat', !glass);
@@ -107,6 +118,11 @@ window.haloApplyTheme = function (el, s, where) {
     st.setProperty('--active', F.active);
     st.setProperty('--border', F.line);
   }
+  // The ring's colours for edges, glows and the loading bar.
+  st.setProperty('--spec', t.private ? SPEC_PRIVATE : SPEC);
+  st.setProperty('--spec-strong', t.private ? SPEC_PRIVATE : SPEC_STRONG);
+  st.setProperty('--glow', gdark ? (t.private ? '.2' : '.14') : '.1');
+  st.setProperty('--mono', '"Cascadia Mono","Cascadia Code",Consolas,ui-monospace,monospace');
   // Surfaces of the flat frame (the glass look leaves the frame see-through).
   st.setProperty('--chrome', glass ? 'transparent' : F.chrome);
   st.setProperty('--field', glass ? 'var(--glass)' : F.field);
