@@ -137,11 +137,8 @@ impl App {
     fn build_panel_view(&mut self, url: &str, bounds: Rect, popup: bool, token: u64) -> Option<WebView> {
         let (p1, p2, p3) = (self.proxy.clone(), self.proxy.clone(), self.proxy.clone());
         let boot = self.boot.clone();
-        let init = if popup {
-            format!("{}\n{}", crate::panel::PANEL_JS, crate::panel::POPUP_EDGE_JS)
-        } else {
-            crate::panel::PANEL_JS.to_string()
-        };
+        let edge = if popup { crate::panel::POPUP_EDGE_JS } else { "" };
+        let init = format!("{}\n{}\n{edge}", crate::panel::page_js(&self.shown_page()), crate::panel::PANEL_JS);
         let builder = WebViewBuilder::new_with_web_context(&mut self.ctx)
             .with_url(url)
             .with_background_color((255, 255, 255, 255))
@@ -181,6 +178,26 @@ impl App {
             Err(e) => {
                 eprintln!("could not open the extension's window: {e}");
                 None
+            }
+        }
+    }
+
+    /// The tab on screen, as JSON for the pages in pop-ups and panels.
+    fn shown_page(&self) -> String {
+        let t = self.index(self.active).map(|i| &self.tabs[i]);
+        json!({ "url": t.map(|t| t.url.as_str()).unwrap_or(""), "title": t.map(|t| t.title.as_str()).unwrap_or("") }).to_string()
+    }
+
+    /// Keep the side panel told which tab is on screen.
+    pub fn side_follow(&mut self) {
+        if self.side.is_none() {
+            return;
+        }
+        let now = self.shown_page();
+        if let Some(s) = &mut self.side {
+            if s.told != now {
+                let _ = s.view.evaluate_script(&crate::panel::page_js(&now));
+                s.told = now;
             }
         }
     }
@@ -329,6 +346,7 @@ impl App {
             name: name.to_string(),
             page: page.to_string(),
             view,
+            told: String::new(),
             want_focus: true,
             visible: false,
         });

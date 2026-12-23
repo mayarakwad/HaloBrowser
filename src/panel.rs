@@ -116,10 +116,35 @@ addEventListener('keydown', e => {
   else if (c && e.shiftKey && !e.altKey && k === 'n') cmd = 'newprivate';
   if (cmd) { e.preventDefault(); e.stopImmediatePropagation(); post({ t: 'key', cmd }); }
 }, true);
+// Every view is its own "window" to the engine, so "the active tab of this window" would be the pop-up or panel
+// itself. Extensions mean the page you are looking at: answer with the tab Halo says is on screen.
+const T = location.protocol === 'chrome-extension:' && window.chrome && window.chrome.tabs;
+if (T && T.query) {
+  const real = T.query.bind(T);
+  const shown = () => { try { return JSON.parse(sessionStorage.getItem('__haloPage')) || window.__haloPage; } catch (e) { return window.__haloPage; } };
+  const thisWindow = q => !!q && q.active === true && (q.currentWindow === true || q.lastFocusedWindow === true || q.windowId === -2);
+  T.query = function (q, done) {
+    if (!thisWindow(q)) return done ? real(q, done) : real(q);
+    const answer = real({}).then(all => {
+      const page = shown() || {};
+      const same = all.filter(t => page.url && (t.url === page.url || t.pendingUrl === page.url));
+      const tab = same.find(t => t.title === page.title) || same[same.length - 1];
+      return tab ? [tab] : real(q);
+    });
+    if (typeof done === 'function') { answer.then(done); return; }
+    return answer;
+  };
+}
 addEventListener('keydown', e => {
   if (e.key === 'Escape' && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && !e.defaultPrevented) post({ t: 'esc' });
 });
 })();"#;
+
+/// Tells a pop-up or panel page which tab is on screen (`page` is JSON: `{"url":…,"title":…}`); kept for
+/// reloads of the panel.
+pub fn page_js(page: &str) -> String {
+    format!("window.__haloPage={page};try{{sessionStorage.setItem('__haloPage',JSON.stringify(window.__haloPage))}}catch(e){{}}")
+}
 
 /// Pop-ups only: a thin edge so the window stands out from the page behind it. A constructed style sheet is
 /// used because the extension's own content security policy may forbid an inline <style>.

@@ -339,6 +339,7 @@ fn main() {
         }
         // an open pop-up is asked about its size often, so it follows its content
         app.popup_tick();
+        app.side_follow();
         let nap = if app.popup.is_some() { 90 } else { 1000 };
         *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(nap));
     });

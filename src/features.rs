@@ -671,7 +671,8 @@ impl App {
             "closePopup" => self.close_popup(false),
             "closeSide" => self.close_side_panel(),
             "reloadSide" => {
-                if let Some(p) = &self.side {
+                if let Some(p) = &mut self.side {
+                    p.told.clear();
                     let _ = p.view.evaluate_script("location.reload()");
                 }
             }

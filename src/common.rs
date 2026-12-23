@@ -268,6 +268,8 @@ pub struct SidePanel {
     pub name: String,
     pub page: String,
     pub view: WebView,
+    /// The tab the panel was last told about.
+    pub told: String,
     /// Give the keyboard focus to the panel as soon as it is in place.
     pub want_focus: bool,
     pub visible: bool,
