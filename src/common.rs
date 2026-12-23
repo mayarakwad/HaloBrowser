@@ -230,6 +230,47 @@ pub enum Ev {
     BlankPage(u32, String, i32, bool),
     /// tab, request number, website, what it wants ("use your camera"): a page asks for a permission
     PermAsk(u32, u64, String, String),
+    /// pop-up or side panel (by its number), text: a page in it sent a message
+    PanelMsg(u64, String),
+    /// pop-up or side panel (by its number): the page closed itself (`window.close()`)
+    PanelGone(u64),
+    /// pop-up (by its number): the keyboard focus went somewhere else
+    PanelBlur(u64),
+    /// pop-up (by its number), width, height: what its content measured (0, 0 = could not tell)
+    PopupSize(u64, f64, f64),
+}
+
+/// Stands in for the tab number in events from an extension's pop-up or side panel (no tab has it).
+pub const PANEL_TAB: u32 = u32::MAX;
+
+/// An extension's pop-up: a small page view that opens beside the button that was pressed.
+pub struct Popup {
+    pub token: u64,
+    pub ext: String,
+    pub view: WebView,
+    /// The button it opened from (x, y, width, height), when there is one.
+    pub anchor: Option<(f64, f64, f64, f64)>,
+    pub size: (f64, f64),
+    /// Out of sight (outside the window) while it is measured, then moved into place.
+    pub shown: bool,
+    pub opened: Instant,
+    pub shown_at: Instant,
+    pub last_tick: Instant,
+    pub measuring: bool,
+    /// Measurements in a row that gave the same size.
+    pub stable: u32,
+}
+
+/// An extension's side panel: a page view docked beside the page (the page shrinks).
+pub struct SidePanel {
+    pub token: u64,
+    pub ext: String,
+    pub name: String,
+    pub page: String,
+    pub view: WebView,
+    /// Give the keyboard focus to the panel as soon as it is in place.
+    pub want_focus: bool,
+    pub visible: bool,
 }
 
 /// An extension that is unpacked and waits for the person's yes (Halo's own "Add this extension?" window).
@@ -361,6 +402,13 @@ pub struct App {
     pub find_text: String,
     /// Error pages being put in place: tab, address of the error page, since when.
     pub pending_error: Vec<(u32, String, Instant)>,
+    /// The extension pop-up and side panel that are open, where the frame says the side panel goes,
+    /// and the last pop-up that closed (so pressing its button again closes it instead of reopening it).
+    pub popup: Option<Popup>,
+    pub side: Option<SidePanel>,
+    pub side_rect: (f64, f64, f64, f64),
+    pub popup_closed: Option<(String, Instant)>,
+    pub next_panel: u64,
 }
 
 pub fn now_secs() -> u64 {

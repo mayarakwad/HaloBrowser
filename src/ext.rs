@@ -103,6 +103,8 @@ pub struct Manifest {
     pub popup: String,
     pub options: String,
     pub icon: String,
+    /// The page its side panel shows (empty: it has none).
+    pub side_panel: String,
 }
 
 /// Resolve `__MSG_name__` texts from the extension's default language file.
@@ -159,6 +161,16 @@ pub fn read_manifest(folder: &Path) -> Manifest {
             }
         }
     }
+    // the side panel: the manifest's own page, or (for code that picks it later) a page named like one
+    let has_perm = ["permissions", "optional_permissions"]
+        .iter()
+        .any(|k| v[*k].as_array().is_some_and(|a| a.iter().any(|p| p.as_str() == Some("sidePanel"))));
+    let default_panel = v["side_panel"]["default_path"].as_str().unwrap_or("");
+    let side_panel = if default_panel.is_empty() && !has_perm {
+        String::new()
+    } else {
+        crate::panel::side_panel_page(default_panel, has_perm, &html_files(folder))
+    };
     Manifest {
         name: s(&v["name"]),
         version: v["version"].as_str().unwrap_or("").to_string(),
@@ -166,7 +178,30 @@ pub fn read_manifest(folder: &Path) -> Manifest {
         popup: popup.trim_start_matches('/').to_string(),
         options: options.trim_start_matches('/').to_string(),
         icon,
+        side_panel,
     }
+}
+
+/// The .html pages in an extension's folder (up to three folders deep), as paths with `/`.
+fn html_files(folder: &Path) -> Vec<String> {
+    fn walk(dir: &Path, rel: &str, depth: u32, out: &mut Vec<String>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let path = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };
+            let Ok(t) = e.file_type() else { continue };
+            if t.is_dir() {
+                if depth < 3 && name != "node_modules" && name != "_locales" {
+                    walk(&e.path(), &path, depth + 1, out);
+                }
+            } else if out.len() < 2000 && (name.ends_with(".html") || name.ends_with(".htm")) {
+                out.push(path);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(folder, "", 0, &mut out);
+    out
 }
 
 /// What the extension in this folder will be able to do, from its manifest.

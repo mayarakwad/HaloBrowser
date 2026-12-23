@@ -349,6 +349,35 @@ pub fn answer_permission(_id: u64, _allow: bool, _remember: bool) {}
 #[cfg(not(windows))]
 pub fn attach(_view: &WebView, _id: u32, _proxy: EventLoopProxy<Ev>, _rules: SharedRules) {}
 
+/// Extra hooks for an extension's pop-up or side panel (on top of `attach`): the page closing itself
+/// (`window.close()`), and for a pop-up the keyboard focus going elsewhere, which closes it.
+#[cfg(windows)]
+pub fn attach_panel(view: &WebView, token: u64, blur_closes: bool, proxy: EventLoopProxy<Ev>) {
+    use webview2_com::{FocusChangedEventHandler, WindowCloseRequestedEventHandler};
+    use wry::WebViewExtWindows;
+    let mut t = 0i64;
+    let p = proxy.clone();
+    let close = WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+        let _ = p.send_event(Ev::PanelGone(token));
+        Ok(())
+    }));
+    unsafe {
+        let _ = view.webview().add_WindowCloseRequested(&close, &mut t);
+    }
+    if blur_closes {
+        let lost = FocusChangedEventHandler::create(Box::new(move |_, _| {
+            let _ = proxy.send_event(Ev::PanelBlur(token));
+            Ok(())
+        }));
+        unsafe {
+            let _ = view.controller().add_LostFocus(&lost, &mut t);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn attach_panel(_view: &WebView, _token: u64, _blur_closes: bool, _proxy: EventLoopProxy<Ev>) {}
+
 #[cfg(windows)]
 fn source(wv: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2) -> String {
     let mut p = windows::core::PWSTR::null();

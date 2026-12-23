@@ -34,8 +34,7 @@ impl App {
     pub fn build_view(&mut self, id: u32, url: &str, visible: bool, focus: bool) -> Option<WebView> {
         let (p1, p2, p3, p4, p5) =
             (self.proxy.clone(), self.proxy.clone(), self.proxy.clone(), self.proxy.clone(), self.proxy.clone());
-        let (p6, p7) = (self.proxy.clone(), self.proxy.clone());
-        let (sh1, sh2, sh3, sh4) = (self.shared.clone(), self.shared.clone(), self.shared.clone(), self.shared.clone());
+        let (sh1, sh2, sh3) = (self.shared.clone(), self.shared.clone(), self.shared.clone());
         let bounds = self.content_bounds();
         let bg = self.page_bg(url);
         let s = self.store.settings.clone();
@@ -109,31 +108,8 @@ impl App {
                     "block" => PermissionResponse::Deny,
                     _ => PermissionResponse::Default,
                 }
-            })
-            .with_download_started_handler(move |url, path| {
-                let s = sh4.lock().map(|s| s.settings.clone()).unwrap_or_default();
-                let name =
-                    path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "download".into());
-                let dir = if s.download_dir.trim().is_empty() {
-                    path.parent().map(Path::to_path_buf).unwrap_or_default()
-                } else {
-                    PathBuf::from(s.download_dir.trim())
-                };
-                if s.ask_download {
-                    match rfd::FileDialog::new().set_directory(&dir).set_file_name(&name).save_file() {
-                        Some(p) => *path = p,
-                        None => return false,
-                    }
-                } else {
-                    let _ = std::fs::create_dir_all(&dir);
-                    *path = unique_path(dir.join(&name));
-                }
-                let _ = p6.send_event(Ev::DlStart(url, path.clone()));
-                true
-            })
-            .with_download_completed_handler(move |url, path, ok| {
-                let _ = p7.send_event(Ev::DlDone(url, path, ok));
             });
+        builder = downloads_to_halo(builder, self.shared.clone(), self.proxy.clone());
         if !s.javascript {
             builder = builder.with_javascript_disabled();
         }
@@ -154,6 +130,255 @@ impl App {
         }
     }
 
+    // ---------- extension pop-ups and side panels ----------
+
+    /// A page view for an extension's pop-up or side panel: the same engine profile as the tabs, so the
+    /// extension is there, but with no tab behind it.
+    fn build_panel_view(&mut self, url: &str, bounds: Rect, popup: bool, token: u64) -> Option<WebView> {
+        let (p1, p2, p3) = (self.proxy.clone(), self.proxy.clone(), self.proxy.clone());
+        let boot = self.boot.clone();
+        let init = if popup {
+            format!("{}\n{}", crate::panel::PANEL_JS, crate::panel::POPUP_EDGE_JS)
+        } else {
+            crate::panel::PANEL_JS.to_string()
+        };
+        let builder = WebViewBuilder::new_with_web_context(&mut self.ctx)
+            .with_url(url)
+            .with_background_color((255, 255, 255, 255))
+            .with_bounds(bounds)
+            // a pop-up renders out of sight while it is measured; a side panel waits for its place
+            .with_visible(popup)
+            .with_focused(false)
+            .with_hotkeys_zoom(!popup)
+            .with_clipboard(true)
+            .with_initialization_script(init)
+            .with_ipc_handler(move |req| {
+                let _ = p1.send_event(Ev::PanelMsg(token, req.body().clone()));
+            })
+            .with_navigation_handler(move |u| {
+                // links that leave the extension open as tabs, not inside its little window
+                if u.starts_with("http://") || u.starts_with("https://") {
+                    let _ = p2.send_event(Ev::NewWindow(u));
+                    return false;
+                }
+                true
+            })
+            .with_new_window_req_handler(move |u, f| {
+                if f.size.is_some() {
+                    return NewWindowResponse::Allow;
+                }
+                let _ = p3.send_event(Ev::NewWindow(u));
+                NewWindowResponse::Deny
+            });
+        let builder = downloads_to_halo(builder, self.shared.clone(), self.proxy.clone());
+        match engine_options(builder, &boot).build_as_child(&self.window) {
+            Ok(v) => {
+                crate::dlwatch::watch(&v, self.proxy.clone(), self.dl_ops.clone());
+                crate::engine::attach(&v, PANEL_TAB, self.proxy.clone(), self.rules.clone());
+                crate::engine::attach_panel(&v, token, popup, self.proxy.clone());
+                Some(v)
+            }
+            Err(e) => {
+                eprintln!("could not open the extension's window: {e}");
+                None
+            }
+        }
+    }
+
+    fn window_size(&self) -> (f64, f64) {
+        let s = self.window.inner_size().to_logical::<f64>(self.window.scale_factor());
+        (s.width, s.height)
+    }
+
+    /// Where a pop-up may be: the window below the toolbar.
+    fn popup_area(&self) -> (f64, f64, f64, f64) {
+        let (w, h) = self.window_size();
+        let top = self.rect.1.max(0.0);
+        (crate::panel::GAP, top, (w - 2.0 * crate::panel::GAP).max(1.0), (h - top - crate::panel::GAP).max(1.0))
+    }
+
+    /// Move the pop-up to its place (or, while it is still being measured, keep it out of sight).
+    fn place_popup(&self) {
+        let area = self.popup_area();
+        let Some(p) = &self.popup else { return };
+        let (x, y) = if p.shown { crate::panel::popup_origin(p.anchor, p.size, area) } else { (-20000.0, 0.0) };
+        let _ = p.view.set_bounds(Rect {
+            position: LogicalPosition::new(x, y).into(),
+            size: WLogicalSize::new(p.size.0, p.size.1).into(),
+        });
+    }
+
+    pub fn open_popup(&mut self, ext: &str, page: &str, anchor: Option<(f64, f64, f64, f64)>) {
+        self.close_popup(false);
+        let token = self.next_panel;
+        self.next_panel += 1;
+        let size = (380.0, 420.0);
+        let off = Rect { position: LogicalPosition::new(-20000.0, 0.0).into(), size: WLogicalSize::new(size.0, size.1).into() };
+        let url = format!("chrome-extension://{ext}/{page}");
+        let Some(view) = self.build_panel_view(&url, off, true, token) else {
+            self.toast("Couldn't open that extension's window");
+            return;
+        };
+        let now = Instant::now();
+        self.popup = Some(Popup {
+            token,
+            ext: ext.to_string(),
+            view,
+            anchor,
+            size,
+            shown: false,
+            opened: now,
+            shown_at: now,
+            last_tick: now,
+            measuring: false,
+            stable: 0,
+        });
+        self.push();
+    }
+
+    /// `refocus`: give the keyboard back to the page (not when the focus already went somewhere else).
+    pub fn close_popup(&mut self, refocus: bool) {
+        let Some(p) = self.popup.take() else { return };
+        self.popup_closed = Some((p.ext.clone(), Instant::now()));
+        drop(p);
+        if refocus {
+            if let Some(v) = self.active_view() {
+                let _ = v.focus();
+            }
+        }
+        self.push();
+    }
+
+    /// Ask the open pop-up how big its content is (often while it loads, less often afterwards).
+    pub fn popup_tick(&mut self) {
+        let proxy = self.proxy.clone();
+        let Some(p) = &mut self.popup else { return };
+        let every = if p.opened.elapsed() < Duration::from_secs(3) { 90 } else { 400 };
+        let since = p.last_tick.elapsed();
+        // one question at a time; one that was never answered is given up after two seconds
+        if since < Duration::from_millis(every) || (p.measuring && since < Duration::from_secs(2)) {
+            return;
+        }
+        p.last_tick = Instant::now();
+        p.measuring = true;
+        let token = p.token;
+        let asked = p.view.evaluate_script_with_callback(crate::panel::MEASURE_JS, move |r| {
+            let (w, h) = crate::panel::parse_size(&r).unwrap_or((0.0, 0.0));
+            let _ = proxy.send_event(Ev::PopupSize(token, w, h));
+        });
+        if asked.is_err() {
+            p.measuring = false;
+        }
+    }
+
+    pub fn popup_measured(&mut self, token: u64, w: f64, h: f64) {
+        let area = self.popup_area();
+        let Some(p) = &mut self.popup else { return };
+        if p.token != token {
+            return;
+        }
+        p.measuring = false;
+        let mut changed = false;
+        let known = w >= 1.0 && h >= 1.0;
+        if known {
+            let size = crate::panel::popup_size((w, h), (area.2, area.3));
+            changed = (size.0 - p.size.0).abs() >= 1.0 || (size.1 - p.size.1).abs() >= 1.0;
+            if changed {
+                p.size = size;
+                p.stable = 0;
+            } else {
+                p.stable += 1;
+            }
+        }
+        // shown once the size holds still, or after a moment whatever it says
+        let show = !p.shown && ((known && p.stable >= 1) || p.opened.elapsed() >= Duration::from_millis(1500));
+        if show {
+            p.shown = true;
+            p.shown_at = Instant::now();
+        }
+        if changed || show {
+            self.place_popup();
+        }
+        if show {
+            if let Some(p) = &self.popup {
+                let _ = p.view.focus();
+            }
+        }
+    }
+
+    /// Open an extension's side panel; pressed again for the same extension, close it.
+    pub fn toggle_side_panel(&mut self, ext: &str, page: &str, name: &str) {
+        self.close_popup(false);
+        if self.side.as_ref().is_some_and(|s| s.ext == ext) {
+            self.close_side_panel();
+            return;
+        }
+        self.side = None;
+        let token = self.next_panel;
+        self.next_panel += 1;
+        let hidden = Rect { position: LogicalPosition::new(-20000.0, 0.0).into(), size: WLogicalSize::new(400.0, 600.0).into() };
+        let url = format!("chrome-extension://{ext}/{page}");
+        let Some(view) = self.build_panel_view(&url, hidden, false, token) else {
+            self.toast("Couldn't open that extension's side panel");
+            self.push();
+            return;
+        };
+        self.side = Some(SidePanel {
+            token,
+            ext: ext.to_string(),
+            name: name.to_string(),
+            page: page.to_string(),
+            view,
+            want_focus: true,
+            visible: false,
+        });
+        self.push();
+        self.layout_side();
+    }
+
+    pub fn close_side_panel(&mut self) {
+        if self.side.take().is_none() {
+            return;
+        }
+        if let Some(v) = self.active_view() {
+            let _ = v.focus();
+        }
+        self.push();
+    }
+
+    /// Put the side panel where the frame made room for it (no room: hidden, as in focus mode).
+    pub fn layout_side(&mut self) {
+        let (x, y, w, h) = self.side_rect;
+        let Some(s) = &mut self.side else { return };
+        if w < 2.0 || h < 2.0 {
+            if s.visible {
+                let _ = s.view.set_visible(false);
+                s.visible = false;
+            }
+            return;
+        }
+        let _ = s.view.set_bounds(Rect { position: LogicalPosition::new(x, y).into(), size: WLogicalSize::new(w, h).into() });
+        if !s.visible {
+            let _ = s.view.set_visible(true);
+            s.visible = true;
+        }
+        if s.want_focus {
+            let _ = s.view.focus();
+            s.want_focus = false;
+        }
+    }
+
+    /// Close the pop-up and side panel of extensions that were removed or switched off.
+    pub fn close_orphan_panels(&mut self) {
+        let on: Vec<String> = self.store.extensions.iter().filter(|e| e.enabled).map(|e| e.id.clone()).collect();
+        if self.popup.as_ref().is_some_and(|p| !on.contains(&p.ext)) {
+            self.close_popup(true);
+        }
+        if self.side.as_ref().is_some_and(|p| !on.contains(&p.ext)) {
+            self.close_side_panel();
+        }
+    }
+
     pub fn extensions_json(&self) -> Value {
         Value::Array(
             self.store
@@ -164,6 +389,7 @@ impl App {
                         "id": e.id, "name": e.name, "version": e.version, "description": e.description,
                         "enabled": e.enabled, "popup": !e.popup.is_empty(), "options": !e.options.is_empty(),
                         "icon": !e.icon.is_empty(), "store_id": e.store_id, "pinned": e.pinned,
+                        "side_panel": !e.side_panel.is_empty(),
                     })
                 })
                 .collect(),
@@ -209,6 +435,11 @@ impl App {
             })).collect::<Vec<Value>>(),
             "version": VERSION,
             "private": crate::private::on(),
+            "popup": self.popup.as_ref().map(|p| p.ext.clone()),
+            "side": self.side.as_ref().map(|p| json!({
+                "ext": p.ext, "name": p.name,
+                "icon": self.store.extensions.iter().any(|e| e.id == p.ext && !e.icon.is_empty()),
+            })),
             "ext_confirm": self.pending_ext.first().map(|p| json!({
                 "name": p.name, "version": p.version, "description": p.description, "icon": p.icon.is_some(),
                 "lines": p.perms.lines, "broad": p.perms.broad, "update": p.update, "more": self.pending_ext.len() - 1,
@@ -315,6 +546,7 @@ impl App {
 
     pub fn activate(&mut self, id: u32, focus: bool) {
         let Some(idx) = self.index(id) else { return };
+        self.close_popup(false);
         self.active = id;
         for t in &self.tabs {
             if t.id != id {
@@ -515,6 +747,7 @@ impl App {
         let st = &mut self.store.settings;
         st.bg_dim = st.bg_dim.clamp(0.0, 0.7);
         st.default_zoom = st.default_zoom.clamp(0.25, 5.0);
+        st.side_width = crate::panel::side_width(st.side_width, f64::MAX);
         if st.ui_style != "glass" {
             st.ui_style = "minimal".into();
         }
@@ -917,6 +1150,40 @@ impl App {
             crate::private::cleanup();
         }
     }
+}
+
+/// Downloads started by a page view go to Halo's own list (and the folder chosen in Settings),
+/// not to the engine's own download window.
+fn downloads_to_halo<'a>(
+    builder: WebViewBuilder<'a>,
+    shared: std::sync::Arc<std::sync::Mutex<Shared>>,
+    proxy: tao::event_loop::EventLoopProxy<Ev>,
+) -> WebViewBuilder<'a> {
+    let done = proxy.clone();
+    builder
+        .with_download_started_handler(move |url, path| {
+            let s = shared.lock().map(|s| s.settings.clone()).unwrap_or_default();
+            let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "download".into());
+            let dir = if s.download_dir.trim().is_empty() {
+                path.parent().map(Path::to_path_buf).unwrap_or_default()
+            } else {
+                PathBuf::from(s.download_dir.trim())
+            };
+            if s.ask_download {
+                match rfd::FileDialog::new().set_directory(&dir).set_file_name(&name).save_file() {
+                    Some(p) => *path = p,
+                    None => return false,
+                }
+            } else {
+                let _ = std::fs::create_dir_all(&dir);
+                *path = unique_path(dir.join(&name));
+            }
+            let _ = proxy.send_event(Ev::DlStart(url, path.clone()));
+            true
+        })
+        .with_download_completed_handler(move |url, path, ok| {
+            let _ = done.send_event(Ev::DlDone(url, path, ok));
+        })
 }
 
 /// Whether this copy of Halo is the one installed by the setup wizard.

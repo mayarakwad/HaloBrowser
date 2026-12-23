@@ -64,6 +64,12 @@ Pages run on Blink + V8 through the WebView2 runtime; the frame is written in Ru
 - The right-click menu keeps the engine's ordinary items; entries whose name or label mention Microsoft, Edge, Bing, Copilot, Share, Web capture, Collections, Immersive Reader or Read aloud are removed, with stray separators (`pages::is_foreign_menu_item`, `separators_to_drop`).
 - Still the engine's own: the PDF viewer, DevTools (F12), print preview, JavaScript alert / confirm dialogs, the sign-in dialog of password-protected sites, and the SmartScreen warning for dangerous sites (turn it off in Settings → Privacy & security).
 
+## Extension pop-ups and side panels (1.4)
+
+- An extension's button (pinned on the Halo Bar, or in the Extensions panel) opens its pop-up as a small window beside the button, as other browsers do under their toolbar. The window is as big as the page's content asks for, up to 800 × 600, and follows it while it changes. Esc, a click anywhere else, pressing the button again or `window.close()` closes it; links in it open as tabs.
+- An extension with a side panel (and no pop-up) opens it docked beside the page, which shrinks to make room. The panel has its own header (reload, open in a tab, close) and a left edge you can drag; the width is remembered. It stays while you switch tabs. The page it shows is the manifest's `side_panel.default_path`, or, for extensions that choose it in code, the page in their folder named like a side panel.
+- Both are page views in the same engine profile as the tabs, so the extension runs in them. What the extension can learn about your tabs from there is up to the engine (WebView2), and `chrome.sidePanel.open()` called by an extension on its own is not handled.
+
 ## Halo's own pages (1.2)
 
 - The engine's built-in error pages are switched off. A failed page load becomes `halo.localhost/error` with the failed address in it; the address bar still shows the failed address, Reload and Back work, and the failed address is what a saved session keeps.
@@ -83,7 +89,7 @@ Sections in the style of privacy-first Chromium browsers such as Helium (the exa
 - **Privacy & security**: Halo Shield (on/off, counters, sites where it is off), one-click ad and tracker blocking (uBlock Origin Lite from the Chrome Web Store), HTTPS-only (public `http://` addresses are reopened over `https://`; localhost, private IPs and single-word hosts are left alone), block pop-up windows, JavaScript, autoplay, form autofill (new tabs), clear history on quit, clear cookies and site data on quit (done at the next start, before any site loads), clear now buttons.
 - **Site permissions**: camera, microphone, location, notifications, clipboard reading, multiple downloads — Ask (engine prompt) / Allow / Block, applied live.
 - **Downloads**: list (newest first, up to 200) with bytes received, open, show in folder, retry, remove, clear; location (default the Windows Downloads folder), ask where to save each file, highlight the downloads button. Files that already exist get " (1)", " (2)"… A blank tab that only started a download closes itself.
-- **Extensions**: add from a Chrome Web Store link or id (downloaded as a CRX for Chromium 138.0.7204.303, unpacked, loaded into the engine profile), "Add to Halo" button in the address bar on Web Store pages, install from a .crx/.zip, load unpacked folder, on/off, remove, open pop-up or options page in a tab, popular list. The engine's built-in Microsoft helpers are hidden.
+- **Extensions**: add from a Chrome Web Store link or id (downloaded as a CRX for Chromium 138.0.7204.303, unpacked, loaded into the engine profile), "Add to Halo" button in the address bar on Web Store pages, install from a .crx/.zip, load unpacked folder, on/off, remove, open the pop-up, side panel or options page, popular list. The engine's built-in Microsoft helpers are hidden.
 - **System** (after restart): graphics acceleration, allow extensions, proxy (`http://host:port` or `socks5://host:port`); custom user agent for new tabs; Restart now.
 - **About**: version, engine (Chromium version read from the engine), data folder, reset settings.
 

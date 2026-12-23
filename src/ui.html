@@ -212,6 +212,21 @@ body.glass #dock-in { background: var(--glass-strong); border-color: var(--borde
 .note a { color: var(--accent); }
 .empty { text-align: center; color: var(--fg-dim); padding: 30px 10px; }
 
+/* an extension's side panel: docked beside the page; the page itself is its own view over #side-body */
+#side { display: none; flex: none; width: 400px; position: relative; margin-left: 8px; }
+#side.open { display: flex; flex-direction: column; }
+#side-in { flex: 1; min-height: 0; border-radius: var(--r); background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
+#side-head { display: flex; align-items: center; gap: 8px; height: 36px; flex: none; padding: 0 4px 0 10px; border-bottom: 1px solid var(--line); }
+#side-head .eic { width: 20px; height: 20px; border-radius: 5px; font-size: 11px; }
+#side-head .eic img { width: 16px; height: 16px; }
+#side-head .nm { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#side-head .ib { width: 26px; height: 26px; }
+#side-head .ib svg { width: 14px; height: 14px; }
+#side-body { flex: 1; min-height: 0; background: var(--page); }
+#side-grip { position: absolute; left: -8px; top: 0; bottom: 0; width: 8px; cursor: col-resize; }
+#side-grip::after { content: ''; position: absolute; left: 3px; top: 50%; width: 2px; height: 36px; margin-top: -18px; border-radius: 1px; background: var(--line); opacity: 0; transition: opacity .15s; }
+#side-grip:hover::after, #side-grip.drag::after { opacity: 1; background: var(--accent); }
+
 /* the page is tucked away while these are open */
 #sugg { display: none; position: absolute; left: 0; right: 0; top: 38px; z-index: 20; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 6px; box-shadow: 0 18px 40px rgba(0,0,0,.28); }
 body.glass #sugg { background: var(--glass-strong); backdrop-filter: blur(24px); }
@@ -251,7 +266,7 @@ select, input[type=range] { accent-color: var(--accent); }
 /* focus mode: only the page, with a thin strip to drag the window and leave */
 #focusbar { display: none; height: 32px; align-items: center; gap: 8px; padding: 0 0 0 10px; color: var(--fg-dim); }
 #focusbar .ttl { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
-#app.focus #sidebar, #app.focus #hstrip, #app.focus #toolbar, #app.focus #bmbar, #app.focus #rail, #app.focus #dock { display: none; }
+#app.focus #sidebar, #app.focus #hstrip, #app.focus #toolbar, #app.focus #bmbar, #app.focus #rail, #app.focus #dock, #app.focus #side { display: none; }
 #app.focus { grid-template-columns: 1fr; }
 #app.focus #focusbar { display: flex; }
 #app.focus #main { padding: 0 6px 6px; }
@@ -314,6 +329,8 @@ body.glass #app::before { display: none; }
 body.glass #content { box-shadow: none; border: 1px solid var(--border); }
 #dock-in { box-shadow: 0 0 0 1px var(--line), 0 14px 40px -18px rgba(0,0,0,.28); border: 0; }
 body.glass #dock-in { box-shadow: none; border: 1px solid var(--border); }
+#side-in { box-shadow: 0 0 0 1px var(--line), 0 14px 40px -18px rgba(0,0,0,.28); border: 0; }
+body.glass #side-in { box-shadow: none; border: 1px solid var(--border); background: var(--glass-strong); }
 /* the loading bar is a comet in the ring's colours */
 #progress { height: 2px; background: var(--spec); box-shadow: 0 0 12px 1px color-mix(in srgb, var(--accent) 70%, transparent); }
 .tab.active::before { background: var(--spec); }
@@ -432,6 +449,18 @@ body.glass #p-extconfirm { backdrop-filter: blur(30px); }
         <section class="panel" id="palette"><input id="pin" placeholder="Search, jump to a tab, or run a command" spellcheck="false"><div id="plist"></div></section>
         <section class="panel" id="p-extconfirm"></section>
       </div>
+      <aside id="side">
+        <div id="side-grip" title="Drag to resize"></div>
+        <div id="side-in">
+          <div id="side-head">
+            <span class="eic" id="side-ic"></span><span class="nm" id="side-nm"></span>
+            <button class="ib" id="side-reload" title="Reload this panel"></button>
+            <button class="ib" id="side-tab" title="Open in a tab"></button>
+            <button class="ib" id="side-close" title="Close the side panel"></button>
+          </div>
+          <div id="side-body"></div>
+        </div>
+      </aside>
       <aside id="dock"><div id="dock-in"></div></aside>
       <nav id="rail">
         <button class="ib" id="r-shield" title="Halo Shield"><span class="badge" id="shieldbadge"></span></button>
@@ -503,6 +532,8 @@ const I = {
   down: '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',
   folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>',
+  popup: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><rect x="11" y="7.5" width="7" height="6" rx="1"/></svg>',
+  sidepanel: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M14.5 4v16"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg>'
 };
 const $ = s => document.querySelector(s);
@@ -682,6 +713,7 @@ function render() {
   body.classList.toggle('square', st.corners === 'square');
   renderBookmarkBar();
   renderRail();
+  renderSide();
   renderExtConfirm();
   renderPermBar();
   // "Add to Halo" on a Chrome Web Store extension page
@@ -759,15 +791,67 @@ function renderRail() {
   $('#extsep').style.display = pins.length ? '' : 'none';
 }
 function sameSite(h, site) { return !!site && (h === site || h.endsWith('.' + site)); }
+// An extension's button: its pop-up opens beside the button, or its side panel beside the page.
+function openExt(id, kind, el) {
+  const r = el.getBoundingClientRect();
+  post({ cmd: 'openExt', ext: id, kind, frame: true, anchor: { x: r.left, y: r.top, w: r.width, h: r.height } });
+}
 $('#pinexts').addEventListener('click', e => {
   const b = e.target.closest('[data-pinext]'); if (!b) return;
   const x = (S.extensions || []).find(v => v.id === b.dataset.pinext);
   if (!x) return;
   if (!x.enabled) { halo.toast(x.name + ' is off. Turn it on in the Extensions panel.'); openDock('extensions'); return; }
-  if (x.popup) post({ cmd: 'openExt', ext: x.id, kind: 'popup' });
-  else if (x.options) post({ cmd: 'openExt', ext: x.id, kind: 'options' });
+  if (x.popup || x.side_panel || x.options) openExt(x.id, 'auto', b);
   else halo.toast(x.name + ' works in the background; it has no window to open.');
 });
+// a click anywhere in the frame is a click outside the extension's pop-up
+document.addEventListener('pointerdown', () => { if (S.popup) post({ cmd: 'closePopup' }); }, true);
+
+// ---------- an extension's side panel ----------
+let sideDrag = null;
+const sideRoom = () => Math.max(280, Math.min(720, $('#body').clientWidth - 320));
+function renderSide() {
+  const el = $('#side'), p = S.side;
+  el.classList.toggle('open', !!p);
+  if (!sideDrag) el.style.width = Math.max(280, Math.min((S.settings && S.settings.side_width) || 400, sideRoom())) + 'px';
+  if (p) {
+    const ic = p.icon ? '<img src="http://halo.localhost/exticon?id=' + encodeURIComponent(p.ext) + '">' : esc((p.name || '?')[0].toUpperCase());
+    const box = $('#side-ic');
+    if (box._h !== ic) { box._h = ic; box.innerHTML = ic; }
+    $('#side-nm').textContent = p.name;
+  }
+  reportSideRect();
+}
+let lastSide = '';
+function reportSideRect() {
+  const r = $('#side-body').getBoundingClientRect();
+  const m = { cmd: 'sideRect', x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
+  const k = JSON.stringify(m);
+  if (k !== lastSide) { lastSide = k; post(m); }
+}
+$('#side-reload').innerHTML = I.reload;
+$('#side-tab').innerHTML = I.ext;
+$('#side-close').innerHTML = I.x;
+$('#side-reload').onclick = () => post({ cmd: 'reloadSide' });
+$('#side-tab').onclick = () => post({ cmd: 'sideTab' });
+$('#side-close').onclick = () => post({ cmd: 'closeSide' });
+$('#side-grip').addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  sideDrag = { x: e.clientX, w: $('#side').offsetWidth };
+  e.target.setPointerCapture(e.pointerId);
+  e.target.classList.add('drag');
+});
+$('#side-grip').addEventListener('pointermove', e => {
+  if (!sideDrag) return;
+  $('#side').style.width = Math.max(280, Math.min(sideDrag.w + sideDrag.x - e.clientX, sideRoom())) + 'px';
+});
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) $('#side-grip').addEventListener(ev, e => {
+  if (!sideDrag) return;
+  sideDrag = null;
+  e.target.classList.remove('drag');
+  setS('side_width', $('#side').offsetWidth);
+});
+
 function openDock(name, focusSel) {
   closePanels();
   if (dockTab === name && !focusSel) { closeDock(); return; }
@@ -897,7 +981,10 @@ const DOCK = {
     for (const e of ex) {
       x += '<div class="drow"><span class="eic">' + (e.icon ? '<img src="http://halo.localhost/exticon?id=' + encodeURIComponent(e.id) + '">' : esc((e.name || '?')[0])) + '</span><div class="t"><div class="nm">' + esc(e.name) + '</div><div class="nm">' + esc(e.description || ('Version ' + (e.version || ''))) + '</div></div>';
       x += '<button class="ib' + (e.pinned ? ' on' : '') + '" data-pin="' + esc(e.id) + '" data-on="' + (e.pinned ? '0' : '1') + '" title="' + (e.pinned ? 'Unpin from the Halo Bar' : 'Pin to the Halo Bar') + '">' + I.pin + '</button>';
-      if (e.popup || e.options) x += '<button class="ib" data-extopen="' + esc(e.id) + '" data-kind="' + (e.popup ? 'popup' : 'options') + '" title="' + (e.popup ? 'Open' : 'Options') + '">' + I.ext + '</button>';
+      const can = (kind, title, icon) => '<button class="ib" data-extopen="' + esc(e.id) + '" data-kind="' + kind + '" title="' + title + '">' + icon + '</button>';
+      if (e.popup) x += can('popup', 'Open its window', I.popup);
+      if (e.side_panel) x += can('panel', 'Open its side panel', I.sidepanel);
+      if (!e.popup && !e.side_panel && e.options) x += can('options', 'Options', I.ext);
       x += '<button class="tog' + (e.enabled ? ' on' : '') + '" data-exton="' + esc(e.id) + '" data-on="' + (e.enabled ? '0' : '1') + '" title="' + (e.enabled ? 'Turn off' : 'Turn on') + '"></button></div>';
     }
     return x + '</div>';
@@ -914,7 +1001,7 @@ $('#dock').addEventListener('click', e => {
   const rh = e.target.closest('[data-rmhist]'); if (rh) { e.stopPropagation(); post({ cmd: 'removeHistory', url: rh.dataset.rmhist, q: (histData || {}).q || '' }); return; }
   const op = e.target.closest('[data-open]'); if (op) { post({ cmd: 'open', url: op.dataset.open, newTab: e.ctrlKey || e.metaKey }); return; }
   const pn = e.target.closest('[data-pin]'); if (pn) { post({ cmd: 'pinExt', ext: pn.dataset.pin, on: pn.dataset.on === '1' }); return; }
-  const eo = e.target.closest('[data-extopen]'); if (eo) { post({ cmd: 'openExt', ext: eo.dataset.extopen, kind: eo.dataset.kind }); return; }
+  const eo = e.target.closest('[data-extopen]'); if (eo) { openExt(eo.dataset.extopen, eo.dataset.kind, eo); return; }
   const et = e.target.closest('[data-exton]'); if (et) { post({ cmd: 'toggleExt', ext: et.dataset.exton, on: et.dataset.on === '1' }); return; }
   if (e.target.closest('[data-store]')) { post({ cmd: 'open', url: 'https://chromewebstore.google.com/category/extensions', newTab: true }); return; }
   const a = e.target.closest('[data-act]'); if (!a || a.disabled) return;
@@ -1045,9 +1132,11 @@ function reportRect() {
   if (k !== lastRect) { lastRect = k; post(m); }
 }
 new ResizeObserver(reportRect).observe($('#content'));
-window.addEventListener('resize', reportRect);
-$('#app').addEventListener('transitionend', reportRect);
-$('#dock').addEventListener('transitionend', reportRect);
+new ResizeObserver(reportSideRect).observe($('#side-body'));
+window.addEventListener('resize', () => { reportRect(); if (S.side) renderSide(); });
+const reportRects = () => { reportRect(); reportSideRect(); };
+$('#app').addEventListener('transitionend', reportRects);
+$('#dock').addEventListener('transitionend', reportRects);
 
 // Windows' light or dark mode (the "system" theme follows it)
 function reportScheme() { S.sys_dark = haloSystemDark(); post({ cmd: 'scheme', dark: haloSystemDark() }); if (S.settings) { fadeBackground(S.settings); } }
