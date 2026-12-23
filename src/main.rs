@@ -14,6 +14,8 @@ mod private;
 mod features;
 mod logo;
 mod pages;
+mod panel;
+mod perms;
 #[cfg(windows)]
 mod setup;
 mod shield;
@@ -211,6 +213,8 @@ fn main() {
         restart: false,
         last_load_done: 0,
         installing: Vec::new(),
+        pending_ext: Vec::new(),
+        perm_asks: Vec::new(),
         ext_error: String::new(),
         next_download,
         account_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -224,6 +228,11 @@ fn main() {
         sys_dark,
         find_text: String::new(),
         pending_error: Vec::new(),
+        popup: None,
+        side: None,
+        side_rect: (0.0, 0.0, 0.0, 0.0),
+        popup_closed: None,
+        next_panel: 1,
     };
     app.sync_rules();
     app.refresh_shared();
@@ -328,7 +337,11 @@ fn main() {
         if app.dirty && app.last_save.elapsed() >= Duration::from_secs(2) {
             app.save();
         }
-        *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(1000));
+        // an open pop-up is asked about its size often, so it follows its content
+        app.popup_tick();
+        app.side_follow();
+        let nap = if app.popup.is_some() { 90 } else { 1000 };
+        *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(nap));
     });
 }
 

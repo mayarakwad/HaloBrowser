@@ -4,7 +4,9 @@
 //!   off and every failed load is reported to Halo, which shows its own page instead;
 //! * certificate warnings, shown as a Halo page too (with an explicit "continue anyway");
 //! * Halo Shield: requests to known ad, tracking, fingerprinting and mining hosts are stopped;
-//! * tab muting and the page's real zoom level.
+//! * tab muting and the page's real zoom level;
+//! * Halo's own questions: a page asking for the camera, location… is shown as a bar in Halo (not the
+//!   engine's pop-up), and the engine's right-click menu loses Microsoft's own extras (Share, Copilot…).
 //!
 //! Everything here only runs on Windows (WebView2); elsewhere the functions do nothing.
 
@@ -41,9 +43,9 @@ pub fn attach(view: &WebView, id: u32, proxy: EventLoopProxy<Ev>, rules: SharedR
     use std::rc::Rc;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::{
-        NavigationCompletedEventHandler, NavigationStartingEventHandler, ProcessFailedEventHandler,
-        ServerCertificateErrorDetectedEventHandler, WebResourceRequestedEventHandler, ZoomFactorChangedEventHandler,
-        take_pwstr,
+        ContextMenuRequestedEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler,
+        PermissionRequestedEventHandler, ProcessFailedEventHandler, ServerCertificateErrorDetectedEventHandler,
+        WebResourceRequestedEventHandler, ZoomFactorChangedEventHandler, take_pwstr,
     };
     use windows::core::{BOOL, Interface, PWSTR, w};
     use wry::WebViewExtWindows;
@@ -211,7 +213,7 @@ pub fn attach(view: &WebView, id: u32, proxy: EventLoopProxy<Ev>, rules: SharedR
     }
 
     // 6. The page's real zoom level (Ctrl+wheel, Ctrl+plus/minus), so the address bar can show it.
-    let p = proxy;
+    let p = proxy.clone();
     let zoom = ZoomFactorChangedEventHandler::create(Box::new(move |ctrl, _| {
         if let Some(c) = ctrl {
             let mut z = 1.0f64;
@@ -225,10 +227,156 @@ pub fn attach(view: &WebView, id: u32, proxy: EventLoopProxy<Ev>, rules: SharedR
     unsafe {
         let _ = view.controller().add_ZoomFactorChanged(&zoom, &mut token);
     }
+
+    // 7. A page asks for a permission (camera, microphone, location…) and the person's settings say "ask":
+    //    Halo shows its own bar instead of the engine's pop-up. The answer is held until the person decides.
+    let p = proxy;
+    let ask = PermissionRequestedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        // "Allow" or "Block" in Settings was already applied: only an open question is left.
+        let mut state = COREWEBVIEW2_PERMISSION_STATE::default();
+        unsafe { args.State(&mut state)? };
+        if state != COREWEBVIEW2_PERMISSION_STATE_DEFAULT {
+            return Ok(());
+        }
+        let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+        unsafe { args.PermissionKind(&mut kind)? };
+        // Kinds Halo has no words for keep the engine's own pop-up.
+        let Some(what) = permission_words(kind) else { return Ok(()) };
+        let uri = unsafe {
+            let mut s = PWSTR::null();
+            args.Uri(&mut s)?;
+            take_pwstr(s)
+        };
+        let site = crate::shield::host_of(&uri);
+        let deferral = unsafe { args.GetDeferral()? };
+        let n = NEXT_ASK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        ASKS.with(|a| a.borrow_mut().insert(n, (args.clone(), deferral)));
+        let _ = p.send_event(Ev::PermAsk(id, n, site, what.into()));
+        Ok(())
+    }));
+    unsafe {
+        let _ = wv.add_PermissionRequested(&ask, &mut token);
+    }
+
+    // 8. The right-click menu keeps its ordinary items; Microsoft's own extras are taken out.
+    if let Ok(wv11) = wv.cast::<ICoreWebView2_11>() {
+        let menu = ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            unsafe {
+                let items = args.MenuItems()?;
+                let mut n = 0u32;
+                items.Count(&mut n)?;
+                for i in (0..n).rev() {
+                    let item = items.GetValueAtIndex(i)?;
+                    let (mut name, mut label) = (PWSTR::null(), PWSTR::null());
+                    item.Name(&mut name)?;
+                    item.Label(&mut label)?;
+                    if crate::pages::is_foreign_menu_item(&take_pwstr(name), &take_pwstr(label)) {
+                        items.RemoveValueAtIndex(i)?;
+                    }
+                }
+                // no separator left at an end or twice in a row
+                items.Count(&mut n)?;
+                let mut seps = Vec::new();
+                for i in 0..n {
+                    let mut kind = COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND::default();
+                    items.GetValueAtIndex(i)?.Kind(&mut kind)?;
+                    seps.push(kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR);
+                }
+                for i in crate::pages::separators_to_drop(&seps) {
+                    items.RemoveValueAtIndex(i as u32)?;
+                }
+            }
+            Ok(())
+        }));
+        unsafe {
+            let _ = wv11.add_ContextMenuRequested(&menu, &mut token);
+        }
+    }
+}
+
+// Permission questions waiting for the person (engine objects, so they stay on the window's thread).
+#[cfg(windows)]
+thread_local! {
+    static ASKS: std::cell::RefCell<HashMap<u64, (
+        webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2PermissionRequestedEventArgs,
+        webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Deferral,
+    )>> = std::cell::RefCell::new(HashMap::new());
+}
+#[cfg(windows)]
+static NEXT_ASK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// What a page is asking for, in plain words after "wants to".
+#[cfg(windows)]
+fn permission_words(kind: webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_PERMISSION_KIND) -> Option<&'static str> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    Some(match kind {
+        COREWEBVIEW2_PERMISSION_KIND_CAMERA => "use your camera",
+        COREWEBVIEW2_PERMISSION_KIND_MICROPHONE => "use your microphone",
+        COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION => "know your location",
+        COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS => "show notifications",
+        COREWEBVIEW2_PERMISSION_KIND_OTHER_SENSORS => "use your motion and light sensors",
+        COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS => "download several files",
+        COREWEBVIEW2_PERMISSION_KIND_FILE_READ_WRITE => "change files and folders on your computer",
+        COREWEBVIEW2_PERMISSION_KIND_MIDI_SYSTEM_EXCLUSIVE_MESSAGES => "use your MIDI devices",
+        COREWEBVIEW2_PERMISSION_KIND_LOCAL_FONTS => "see the fonts installed on your computer",
+        COREWEBVIEW2_PERMISSION_KIND_WINDOW_MANAGEMENT => "see and place windows on all your screens",
+        _ => return None,
+    })
+}
+
+/// The person answered a permission bar (or the page went away): let the page know.
+#[cfg(windows)]
+pub fn answer_permission(id: u64, allow: bool, remember: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use windows::core::Interface;
+    let Some((args, deferral)) = ASKS.with(|a| a.borrow_mut().remove(&id)) else { return };
+    unsafe {
+        let _ = args.SetState(if allow { COREWEBVIEW2_PERMISSION_STATE_ALLOW } else { COREWEBVIEW2_PERMISSION_STATE_DENY });
+        if !remember {
+            if let Ok(a3) = args.cast::<ICoreWebView2PermissionRequestedEventArgs3>() {
+                let _ = a3.SetSavesInProfile(false);
+            }
+        }
+        let _ = deferral.Complete();
+    }
 }
 
 #[cfg(not(windows))]
+pub fn answer_permission(_id: u64, _allow: bool, _remember: bool) {}
+
+#[cfg(not(windows))]
 pub fn attach(_view: &WebView, _id: u32, _proxy: EventLoopProxy<Ev>, _rules: SharedRules) {}
+
+/// Extra hooks for an extension's pop-up or side panel (on top of `attach`): the page closing itself
+/// (`window.close()`), and for a pop-up the keyboard focus going elsewhere, which closes it.
+#[cfg(windows)]
+pub fn attach_panel(view: &WebView, token: u64, blur_closes: bool, proxy: EventLoopProxy<Ev>) {
+    use webview2_com::{FocusChangedEventHandler, WindowCloseRequestedEventHandler};
+    use wry::WebViewExtWindows;
+    let mut t = 0i64;
+    let p = proxy.clone();
+    let close = WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+        let _ = p.send_event(Ev::PanelGone(token));
+        Ok(())
+    }));
+    unsafe {
+        let _ = view.webview().add_WindowCloseRequested(&close, &mut t);
+    }
+    if blur_closes {
+        let lost = FocusChangedEventHandler::create(Box::new(move |_, _| {
+            let _ = proxy.send_event(Ev::PanelBlur(token));
+            Ok(())
+        }));
+        unsafe {
+            let _ = view.controller().add_LostFocus(&lost, &mut t);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn attach_panel(_view: &WebView, _token: u64, _blur_closes: bool, _proxy: EventLoopProxy<Ev>) {}
 
 #[cfg(windows)]
 fn source(wv: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2) -> String {

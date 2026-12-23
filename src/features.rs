@@ -166,7 +166,12 @@ impl App {
             return;
         };
         if !self.boot.extensions_enabled {
-            self.ext_error = "Extensions are switched off in Settings (System). Turn them on and restart.".into();
+            self.ext_error = if crate::private::on() {
+                "Extensions are not available in a private window.".into()
+            } else {
+                "Extensions are switched off in Settings (System). Turn them on and restart.".into()
+            };
+            self.toast(&self.ext_error.clone());
             self.push();
             return;
         }
@@ -209,29 +214,102 @@ impl App {
         }
     }
 
+    /// An extension is unpacked: Halo asks (in its own window) before it is added.
     pub fn ext_unpacked(&mut self, store_id: String, r: Result<PathBuf, String>) {
+        self.installing.retain(|i| *i != store_id);
         match r {
             Ok(folder) => {
-                let p = self.proxy.clone();
-                let (sid, f2) = (store_id.clone(), folder.clone());
-                if let Err(e) = ext::add(
-                    &self.ui,
-                    &folder,
-                    Box::new(move |res| {
-                        let _ = p.send_event(Ev::ExtAdded(sid, f2, res));
-                    }),
-                ) {
-                    self.installing.retain(|i| *i != store_id);
-                    self.ext_error = e;
-                    self.push();
-                }
+                let m = ext::read_manifest(&folder);
+                let name = if m.name.is_empty() {
+                    folder.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "Extension".into())
+                } else {
+                    m.name.clone()
+                };
+                let icon = Some(m.icon.as_str()).filter(|i| !i.is_empty()).map(|i| folder.join(i)).filter(|p| p.exists());
+                let update = !store_id.is_empty() && self.store.extensions.iter().any(|x| x.store_id == store_id);
+                let discard = folder.starts_with(ext::extensions_dir(&self.dir));
+                self.pending_ext.retain(|p| p.folder != folder);
+                self.pending_ext.push(PendingExt {
+                    store_id,
+                    perms: ext::permissions_of(&folder),
+                    folder,
+                    name,
+                    version: m.version,
+                    description: m.description,
+                    icon,
+                    discard,
+                    update,
+                });
+                self.refresh_shared();
             }
             Err(e) => {
-                self.installing.retain(|i| *i != store_id);
+                eprintln!("extension failed: {e}");
+                self.toast("Couldn't add that extension");
                 self.ext_error = e;
-                self.push();
             }
         }
+        self.push();
+    }
+
+    /// The answer to Halo's "Add this extension?" window.
+    pub fn ext_confirm(&mut self, yes: bool) {
+        if self.pending_ext.is_empty() {
+            return;
+        }
+        let p = self.pending_ext.remove(0);
+        if yes {
+            self.ext_register(p.store_id, p.folder);
+        } else if p.discard && !p.update {
+            let _ = std::fs::remove_dir_all(&p.folder);
+        }
+        self.refresh_shared();
+        self.push();
+    }
+
+    /// Give an unpacked extension to the engine.
+    fn ext_register(&mut self, store_id: String, folder: PathBuf) {
+        if !store_id.is_empty() && !self.installing.contains(&store_id) {
+            self.installing.push(store_id.clone());
+        }
+        let p = self.proxy.clone();
+        let (sid, f2) = (store_id.clone(), folder.clone());
+        if let Err(e) = ext::add(
+            &self.ui,
+            &folder,
+            Box::new(move |res| {
+                let _ = p.send_event(Ev::ExtAdded(sid, f2, res));
+            }),
+        ) {
+            self.installing.retain(|i| *i != store_id);
+            self.ext_error = e;
+        }
+        self.push();
+    }
+
+    // ---------- permission questions ----------
+
+    pub fn perm_asked(&mut self, tab: u32, id: u64, site: String, what: String) {
+        self.perm_asks.push(PermAsk { tab, id, site, what });
+        self.push();
+    }
+
+    /// The person answered a permission bar. `remember` keeps the answer for that site.
+    pub fn perm_answer(&mut self, id: u64, allow: bool, remember: bool) {
+        crate::engine::answer_permission(id, allow, remember);
+        self.perm_asks.retain(|a| a.id != id);
+        self.push();
+    }
+
+    /// A tab went away or moved on: its questions are answered "no" (and not remembered).
+    pub fn perm_drop(&mut self, tab: u32) {
+        let gone: Vec<u64> = self.perm_asks.iter().filter(|a| a.tab == tab).map(|a| a.id).collect();
+        if gone.is_empty() {
+            return;
+        }
+        for id in gone {
+            crate::engine::answer_permission(id, false, false);
+        }
+        self.perm_asks.retain(|a| a.tab != tab);
     }
 
     pub fn ext_added(&mut self, store_id: String, folder: PathBuf, r: Result<ext::EngineExt, String>) {
@@ -250,6 +328,7 @@ impl App {
                     store_id,
                     enabled: e.enabled,
                     popup: m.popup,
+                    side_panel: m.side_panel,
                     options: m.options,
                     icon: m.icon,
                     pinned: true,
@@ -287,6 +366,18 @@ impl App {
                 });
             }
         }
+        // What each one can open is read from its files again (an update may change it, and ones added
+        // by an earlier Halo have no side panel recorded yet).
+        for x in self.store.extensions.iter_mut().filter(|x| !x.folder.is_empty()) {
+            let folder = PathBuf::from(&x.folder);
+            if folder.join("manifest.json").is_file() {
+                let m = ext::read_manifest(&folder);
+                x.popup = m.popup;
+                x.options = m.options;
+                x.side_panel = m.side_panel;
+            }
+        }
+        self.close_orphan_panels();
         self.dirty = true;
         self.refresh_shared();
         self.push();
@@ -310,16 +401,61 @@ impl App {
         );
     }
 
-    fn ext_open(&mut self, id: &str, kind: &str) {
+    /// Open something of an extension. `kind`: "auto" (its button: pop-up, else side panel, else options),
+    /// "popup", "panel" or "options". `frame` means a button of the frame was pressed: a pop-up then opens
+    /// as its own small window at `anchor`; asked for from the Settings page it opens in a tab.
+    fn ext_open(&mut self, id: &str, kind: &str, frame: bool, anchor: Option<(f64, f64, f64, f64)>) {
         let Some(x) = self.store.extensions.iter().find(|x| x.id == id) else { return };
-        let page = if kind == "options" || x.popup.is_empty() { x.options.clone() } else { x.popup.clone() };
+        let x = x.clone();
+        // pressing the button of the open pop-up closes it (the press already took its focus away)
+        let again = self.popup.as_ref().is_some_and(|p| p.ext == x.id)
+            || self.popup_closed.take().is_some_and(|(e, at)| e == x.id && at.elapsed().as_millis() < 400);
+        if !x.enabled {
+            self.toast(&format!("{} is off. Turn it on in the Extensions panel.", x.name));
+            return;
+        }
+        let popup = !x.popup.is_empty() && (kind == "popup" || kind == "auto");
+        if popup && frame {
+            if again {
+                self.close_popup(true);
+            } else {
+                self.open_popup(&x.id, &x.popup, anchor);
+            }
+            return;
+        }
+        if !popup && !x.side_panel.is_empty() && (kind == "panel" || kind == "auto") {
+            self.toggle_side_panel(&x.id, &x.side_panel, &x.name);
+            return;
+        }
+        let page = if popup { &x.popup } else { &x.options };
         if page.is_empty() {
-            let msg = format!("{} has no page to open; it works in the background.", x.name);
-            self.toast(&msg);
+            self.toast(&format!("{} has no page to open; it works in the background.", x.name));
             return;
         }
         let url = format!("chrome-extension://{}/{}", x.id, page);
         self.new_tab(&url, true);
+    }
+
+    /// A message from a page in an extension's pop-up or side panel.
+    pub fn on_panel(&mut self, token: u64, msg: &str) {
+        let Ok(v) = serde_json::from_str::<Value>(msg) else { return };
+        let popup = self.popup.as_ref().is_some_and(|p| p.token == token);
+        let side = self.side.as_ref().is_some_and(|p| p.token == token);
+        if !popup && !side {
+            return;
+        }
+        match v["t"].as_str().unwrap_or("") {
+            "esc" if popup => self.close_popup(true),
+            "key" => {
+                let cmd = v["cmd"].as_str().unwrap_or("");
+                if matches!(cmd, "newtab" | "focus" | "next" | "prev" | "newprivate") {
+                    let cmd = cmd.to_string();
+                    self.close_popup(false);
+                    self.key(&cmd);
+                }
+            }
+            _ => {}
+        }
     }
 
     // ---------- accounts ----------
@@ -357,7 +493,12 @@ impl App {
             "pageReady" => self.push_pages(),
             "rect" => {
                 let f = |k: &str| v[k].as_f64().unwrap_or(0.0);
-                self.rect = (f("x"), f("y"), f("w"), f("h"));
+                let rect = (f("x"), f("y"), f("w"), f("h"));
+                // the window or the panels changed shape: a pop-up would be left in the wrong place
+                if rect != self.rect {
+                    self.close_popup(false);
+                }
+                self.rect = rect;
                 self.layout_views();
             }
             "navigate" => self.navigate(&s("text"), v["newTab"].as_bool().unwrap_or(false)),
@@ -421,7 +562,13 @@ impl App {
                 self.push();
                 self.refresh_shared();
             }
-            "overlay" => self.set_overlay(v["on"].as_bool().unwrap_or(false)),
+            "overlay" => {
+                let on = v["on"].as_bool().unwrap_or(false);
+                if on {
+                    self.close_popup(false);
+                }
+                self.set_overlay(on);
+            }
             "suggest" => self.suggest(&s("q")),
             "clearHistory" => {
                 self.store.history.clear();
@@ -501,6 +648,8 @@ impl App {
             // extensions
             "installExt" => self.ext_install_store(&s("store")),
             "installExtFile" => self.ext_install_file(),
+            "extConfirm" => self.ext_confirm(v["yes"].as_bool().unwrap_or(false)),
+            "permAnswer" => self.perm_answer(v["id"].as_u64().unwrap_or(0), v["allow"].as_bool().unwrap_or(false), v["remember"].as_bool().unwrap_or(true)),
             "loadUnpacked" => self.ext_load_unpacked(),
             "removeExt" => self.ext_remove(&s("ext")),
             "toggleExt" => {
@@ -514,7 +663,30 @@ impl App {
                     }),
                 );
             }
-            "openExt" => self.ext_open(&s("ext"), &s("kind")),
+            "openExt" => {
+                let f = |k: &str| v["anchor"][k].as_f64();
+                let anchor = f("x").zip(f("y")).zip(f("w").zip(f("h"))).map(|((x, y), (w, h))| (x, y, w, h));
+                self.ext_open(&s("ext"), &s("kind"), v["frame"].as_bool().unwrap_or(false), anchor);
+            }
+            "closePopup" => self.close_popup(false),
+            "closeSide" => self.close_side_panel(),
+            "reloadSide" => {
+                if let Some(p) = &mut self.side {
+                    p.told.clear();
+                    let _ = p.view.evaluate_script("location.reload()");
+                }
+            }
+            "sideTab" => {
+                if let Some((ext, page)) = self.side.as_ref().map(|p| (p.ext.clone(), p.page.clone())) {
+                    self.close_side_panel();
+                    self.new_tab(&format!("chrome-extension://{ext}/{page}"), true);
+                }
+            }
+            "sideRect" => {
+                let f = |k: &str| v[k].as_f64().unwrap_or(0.0);
+                self.side_rect = (f("x"), f("y"), f("w"), f("h"));
+                self.layout_side();
+            }
             "openExtFolder" => {
                 let want = s("ext");
                 if let Some(x) = self.store.extensions.iter().find(|x| x.id == want) {
@@ -662,6 +834,15 @@ impl App {
                 let m = v["m"].to_string();
                 self.on_ui(&m);
             }
+            // The Chrome Web Store's own install button: only from the store itself.
+            "ext" => {
+                let url = self.tabs[i].url.clone();
+                if url.starts_with("https://chromewebstore.google.com/") || url.starts_with("https://chrome.google.com/webstore") {
+                    if let Some(sid) = ext::store_id_from(v["id"].as_str().unwrap_or("")) {
+                        self.ext_install_store(&sid);
+                    }
+                }
+            }
             "icon" => {
                 let href = v["href"].as_str().unwrap_or("");
                 if href.len() < 2048 && (href.starts_with("http") || href.starts_with("data:image") || href.is_empty()) {
@@ -724,7 +905,8 @@ impl App {
                         t.readable = false;
                         t.tint.clear();
                     }
-                    if t.url != u {
+                    let moved = t.url != u;
+                    if moved {
                         t.icon.clear();
                         t.media = false;
                         if is_internal(&t.url) != is_internal(&u) {
@@ -735,6 +917,9 @@ impl App {
                     }
                     t.url = u;
                     t.loading = true;
+                    if moved {
+                        self.perm_drop(id);
+                    }
                     self.push();
                 }
             }
@@ -764,8 +949,24 @@ impl App {
                 }
             }
             Ev::NewWindow(u) => {
+                self.close_popup(false);
                 self.new_tab(&u, true);
             }
+            Ev::PanelMsg(token, m) => self.on_panel(token, &m),
+            Ev::PanelGone(token) => {
+                if self.popup.as_ref().is_some_and(|p| p.token == token) {
+                    self.close_popup(true);
+                } else if self.side.as_ref().is_some_and(|p| p.token == token) {
+                    self.close_side_panel();
+                }
+            }
+            Ev::PanelBlur(token) => {
+                // the engine moves focus about while the window first appears: that is not a click elsewhere
+                if self.popup.as_ref().is_some_and(|p| p.token == token && p.shown && p.shown_at.elapsed().as_millis() > 250) {
+                    self.close_popup(false);
+                }
+            }
+            Ev::PopupSize(token, w, h) => self.popup_measured(token, w, h),
             Ev::DlStart(url, path) => self.download_started(url, path),
             Ev::DlDone(url, path, ok) => self.download_done(url, path, ok),
             Ev::DlProgress(url, got, total) => self.download_progress(url, got, total),
@@ -812,6 +1013,11 @@ impl App {
                     }
                     self.push();
                 }
+            }
+            Ev::PermAsk(tab, id, site, what) => {
+                // a question from a side panel is shown over the tab you are on
+                let tab = if tab == PANEL_TAB { self.active } else { tab };
+                self.perm_asked(tab, id, site, what);
             }
             Ev::Found(cur, total) => {
                 let _ = self.ui.evaluate_script(&format!("window.halo&&halo.found({cur},{total})"));

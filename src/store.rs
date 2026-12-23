@@ -74,6 +74,8 @@ pub struct Settings {
     pub shield: bool,
     /// The window frame takes a little of the colour of the page you are on.
     pub blend: bool,
+    /// Width of the side panel an extension opens beside the page.
+    pub side_width: f64,
 }
 
 impl Default for Settings {
@@ -133,6 +135,7 @@ impl Default for Settings {
             halo_bar: true,
             shield: true,
             blend: true,
+            side_width: crate::panel::SIDE_DEFAULT,
         }
     }
 }
@@ -191,6 +194,8 @@ pub struct Extension {
     pub popup: String,
     pub options: String,
     pub icon: String,
+    /// The page its side panel shows (empty: it has none).
+    pub side_panel: String,
     /// Shown as a button on the Halo Bar.
     pub pinned: bool,
 }
